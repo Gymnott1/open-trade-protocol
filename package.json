@@ -10,11 +10,18 @@
     "chain": "hardhat node",
     "deploy": "node scripts/deploy.js",
     "play": "node scripts/play.js",
-    "docs": "node scripts/sync-docs.js"
+    "docs": "node scripts/sync-docs.js",
+    "wallet": "node scripts/wallet.js",
+    "deploy:testnet": "hardhat compile --build-profile production && node scripts/deploy.js --testnet",
+    "verify:testnet": "node scripts/verify.js",
+    "game:testnet": "node scripts/testnet-game.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",
     "ethers": "^6.17.0",
     "hardhat": "^3.25.0"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

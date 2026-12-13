@@ -186,7 +186,7 @@ A new trade type is a new rulebook contract that calls `open` and `settle` on Tr
 3. **No appeals.** One small jury decides.
 4. **No-pickup blame is not decided.** Everyone is refunded, so a seller who never ships does not yet lose the bond. A seller should not let go of the goods until the rider's `pickUp` is on chain.
 5. **Agreement during a dispute** settles the trade money but leaves the jury case running. Votes revealed inside the jury do not cancel offers, so use short offer deadlines during a dispute.
-6. **Flooding the line.** Someone can still open many fake cases ahead of a dispute so that it waits 7 days and becomes void. Each case that reaches a verdict costs them a deposit. Deposits must be large enough for the trades they protect.
+6. **Flooding the line.** Someone can still open many fake cases ahead of a dispute so that it waits 7 days and becomes void. The seller can even wait for a dispute, flood the line, and answer last. Each fake case costs one deposit: with 7 slow jurors, 168 cases and 0.504 ETH at the default deposit (`test/flood.test.js`). No fix has been chosen yet.
 7. **Juror draw cost grows with the pool,** by about 5,300 gas per juror, and each juror takes one case at a time.
 8. **Friends can gang up in games of 3 or more.** See 4.1.
 9. **Games can be started while a friend is offline** once all have paid. Losing your secret means forfeiting.
@@ -1079,6 +1079,10 @@ import toolbox from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
 
 export default defineConfig({
   plugins: [toolbox],
+  networks: {
+    // Only used to check source code on the explorer. The scripts in scripts/ connect by themselves.
+    baseSepolia: { type: "http", chainType: "op", chainId: 84532, url: "https://sepolia.base.org" },
+  },
   solidity: {
     version: "0.8.26",
     settings: {
@@ -1098,7 +1102,11 @@ These are part of the repository and not repeated here.
 |---|---|
 | `scripts/deploy.js` | Deploys the contracts and records their addresses in `deployments/` |
 | `scripts/play.js` | The command line game: `new`, `join`, `start`, `commit`, `reveal`, `resolve`, `status`, `withdraw` |
+| `scripts/wallet.js` | Makes a test-only wallet in `.env` |
+| `scripts/verify.js` | Publishes the source code of the testnet contracts |
+| `scripts/testnet-game.js` | Plays one full game on Base Sepolia |
+| `PLAY.md` | How to play with a friend on Base Sepolia |
 | `scripts/sync-docs.js` | Keeps this appendix equal to the code (`npm run docs`) |
 | `lib/chain.js`, `lib/secrets.js` | Connection, test-network check, secret storage |
-| `test/` | `mvp` basics, `flaws` fixed bugs, `queue` jury line, `offers` agreements, `attacks`, `fuzz` randomised, `cli` whole games |
+| `test/` | `mvp` basics, `flaws` fixed bugs, `queue` jury line, `offers` agreements, `attacks`, `flood` fake cases, `fuzz` randomised, `cli` whole games |
 | `contracts/mocks/Puppet.sol` | Attacker contract used only by the tests |

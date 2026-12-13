@@ -29,15 +29,15 @@ export async function eventId(txPromise, contract, name) {
 /** Fresh contracts plus seven registered jurors. Use through `loadFixture`. */
 export const deployAll = () => deployWith({});
 
-export async function deployWith({ juryWindow = JURY_WINDOW, answerWindow = ANSWER_WINDOW }) {
+export async function deployWith({ juryWindow = JURY_WINDOW, answerWindow = ANSWER_WINDOW, stake = STAKE, deposit = DEPOSIT }) {
   const signers = await ethers.getSigners();
   const core = await ethers.deployContract("TradeCore");
   const rps = await ethers.deployContract("RockPaperScissors", [core.target]);
-  const jury = await ethers.deployContract("Jury", [STAKE, DEPOSIT, juryWindow, answerWindow]);
+  const jury = await ethers.deployContract("Jury", [stake, deposit, juryWindow, answerWindow]);
   const delivery = await ethers.deployContract("Delivery", [core.target, jury.target, RIDER_WAIT]);
   const jurors = signers.slice(10, 17);
-  for (const j of jurors) await jury.connect(j).register({ value: STAKE });
-  return new World({ signers, core, rps, jury, delivery, jurors });
+  for (const j of jurors) await jury.connect(j).register({ value: stake });
+  return new World({ signers, core, rps, jury, delivery, jurors, deposit });
 }
 
 export class World {
@@ -122,7 +122,7 @@ export class World {
   /** A rider's dispute first waits out the minimum time after pickup. */
   async openDispute(id, claimant) {
     if ((await this.delivery.order(id)).rider === claimant.address) await skip(RIDER_WAIT);
-    await this.delivery.connect(claimant).dispute(id, { value: DEPOSIT });
+    await this.delivery.connect(claimant).dispute(id, { value: this.deposit });
     return (await this.delivery.order(id)).caseId;
   }
 
@@ -136,7 +136,7 @@ export class World {
 
   async openAndAnswer(id, claimant, respondent) {
     const caseId = await this.openDispute(id, claimant);
-    await this.jury.connect(respondent).respond(caseId, { value: DEPOSIT });
+    await this.jury.connect(respondent).respond(caseId, { value: this.deposit });
     return caseId;
   }
 

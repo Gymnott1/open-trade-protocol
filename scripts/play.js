@@ -1,7 +1,7 @@
 // Rock paper scissors from the command line. Run without arguments for help.
 import { parseArgs } from "node:util";
 import { ethers } from "ethers";
-import { SecretStore, UserError, artifact, connect, readDeployment } from "../lib/chain.js";
+import { SecretStore, TESTNET, UserError, artifact, connect, isLowFunds, readDeployment } from "../lib/chain.js";
 import { newSecret } from "../lib/secrets.js";
 
 const MOVES = ["", "rock", "paper", "scissors"];
@@ -17,7 +17,7 @@ const HELP = `Rock paper scissors. Test money only.
   status [game]                   show a game, or your wallet
   withdraw                        take your winnings
 
-Usage: node scripts/play.js <command>     On a local chain, first: export PLAYER=1`;
+Usage: node scripts/play.js <command>     Local game, first: export PLAYER=1     Testnet: unset PLAYER, see PLAY.md`;
 
 /** Plain words for the contract's reasons. */
 const REASONS = {
@@ -53,8 +53,9 @@ class Player {
 
   async send(method, ...args) {
     await method.staticCall(...args); // surfaces the contract's reason before paying gas
-    const receipt = await (await method(...args)).wait();
-    if (receipt.status !== 1) throw new UserError("The transaction failed.");
+    const sent = await method(...args);
+    if (this.link("tx", sent.hash)) console.log(`Transaction: ${this.link("tx", sent.hash)}`);
+    const receipt = await sent.wait(this.confirmations); // throws if the transaction failed
     return receipt;
   }
 
@@ -225,7 +226,7 @@ async function main() {
   const session = await connect();
   try {
     const deployment = readDeployment(session.chainId);
-    const missing = `The contracts are not on this ${session.networkName}. Run: npm run deploy`;
+    const missing = `The contracts are not on this ${session.networkName}. ${session.chainId === TESTNET ? "Get deployments/84532.json from whoever deployed them." : "Run: npm run deploy"}`;
     if (!deployment) throw new UserError(missing);
     if ((await session.provider.getCode(deployment.contracts.RockPaperScissors)) === "0x") throw new UserError(missing);
     await new Player(session, deployment)[command](args, parsed.values);
@@ -236,7 +237,7 @@ async function main() {
 
 main().catch((e) => {
   const message = e instanceof UserError ? e.message
-    : REASONS[e.reason] ?? (e.code === "INSUFFICIENT_FUNDS" || /(insufficient|enough) funds/i.test(`${e.message} ${e.error?.message}`) ? "Your wallet does not have enough test ETH."
+    : REASONS[e.reason] ?? (isLowFunds(e) ? "Your wallet does not have enough test ETH."
       : `Something went wrong: ${e.reason ?? e.shortMessage ?? e.message}`);
   console.error(message);
   process.exitCode = 1;

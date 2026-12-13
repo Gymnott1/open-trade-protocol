@@ -1,6 +1,7 @@
-// Deploys all four contracts and records their addresses in deployments/<chain id>.json.
+// Deploys all four contracts and records them in deployments/<chain id>.json.
+// Local chain by default; --testnet uses Base Sepolia and the wallet in .env.
 import { ethers } from "ethers";
-import { UserError, artifact, connect, readDeployment, writeDeployment } from "../lib/chain.js";
+import { UserError, artifact, connect, isLowFunds, readDeployment, writeDeployment } from "../lib/chain.js";
 
 const seconds = (name, fallback) => {
   const value = Number(process.env[name] ?? fallback);
@@ -16,9 +17,11 @@ const ether = (name, fallback) => {
 };
 
 async function main() {
-  const { provider, wallet, address, chainId, networkName } = await connect("0");
+  const testnet = process.argv.includes("--testnet");
+  const { provider, wallet, address, chainId, networkName, confirmations, link } =
+    await connect(testnet ? { testnet } : { defaultPlayer: "0" });
   try {
-    if (chainId !== 31337 && readDeployment(chainId) && !process.argv.includes("--force"))
+    if (testnet && readDeployment(chainId) && !process.argv.includes("--force"))
       throw new UserError(`Already deployed to ${networkName}. Use --force to deploy again and replace the record.`);
 
     const settings = {
@@ -29,21 +32,27 @@ async function main() {
       riderWait: seconds("RIDER_WAIT", 3600),
     };
     console.log(`Deploying to ${networkName} from ${address}`);
+    const signer = new ethers.NonceManager(wallet); // counts transactions itself: public nodes can lag behind
+    const contracts = {};
+    const details = {};
     const deploy = async (name, ...args) => {
       const { abi, bytecode } = artifact(name);
-      const contract = await new ethers.ContractFactory(abi, bytecode, wallet).deploy(...args);
-      await contract.waitForDeployment();
+      const contract = await new ethers.ContractFactory(abi, bytecode, signer).deploy(...args);
+      const receipt = await contract.deploymentTransaction().wait(confirmations);
+      contracts[name] = contract.target;
+      details[name] = { args: args.map(String), transaction: receipt.hash, block: receipt.blockNumber };
       console.log(`  ${name.padEnd(18)} ${contract.target}`);
+      if (link("tx", receipt.hash)) console.log(`    ${link("tx", receipt.hash)}`);
       return contract.target;
     };
     const TradeCore = await deploy("TradeCore");
-    const RockPaperScissors = await deploy("RockPaperScissors", TradeCore);
+    await deploy("RockPaperScissors", TradeCore);
     const Jury = await deploy("Jury", settings.jurorStake, settings.disputeDeposit, settings.juryWindow, settings.answerWindow);
-    const Delivery = await deploy("Delivery", TradeCore, Jury, settings.riderWait);
+    await deploy("Delivery", TradeCore, Jury, settings.riderWait);
 
     const file = writeDeployment(chainId, {
       chainId, network: networkName, deployer: address, deployedAt: new Date().toISOString(),
-      contracts: { TradeCore, RockPaperScissors, Jury, Delivery },
+      contracts, details,
       settings: {
         ...settings,
         jurorStake: ethers.formatEther(settings.jurorStake),
@@ -57,6 +66,8 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof UserError ? e.message : `Deployment failed: ${e.shortMessage ?? e.message}`);
+  console.error(e instanceof UserError ? e.message
+    : isLowFunds(e) ? "Your wallet does not have enough test ETH. See PLAY.md for faucets."
+    : `Deployment failed: ${e.shortMessage ?? e.message}`);
   process.exitCode = 1;
 });

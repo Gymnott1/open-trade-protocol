@@ -125,6 +125,40 @@ describe("Command line game", function () {
       await mainnet.close();
     }
     const { text } = await run("play.js", ["status"], { PLAYER: "1", RPC_URL: "http://127.0.0.1:1" });
-    expect(text).to.include("No chain answers");
+    expect(text).to.include("No chain answers").and.include("unset PLAYER");
+  });
+
+  it("testnet rehearsal: wallet, deploy, a full game with links, on a stand-in with Base Sepolia's chain id", async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "otp-"));
+    const standIn = await network.createServer({ override: { chainId: 84532, mining: { auto: true, interval: 1000 } } });
+    const { address, port } = await standIn.listen();
+    const env = { STATE_DIR: folder, RPC_URL: `http://${address}:${port}` };
+    const chain = new ethers.JsonRpcProvider(env.RPC_URL);
+    try {
+      const made = await run("wallet.js", [], env);
+      const key = /PRIVATE_KEY=(0x\w+)/.exec(fs.readFileSync(path.join(folder, ".env"), "utf8"))[1];
+      expect(fs.statSync(path.join(folder, ".env")).mode & 0o777).to.equal(0o600);
+      const wallet = new ethers.Wallet(key).address;
+      expect(made.text).to.include(wallet).and.not.include(key);
+      expect((await run("wallet.js", [], env)).text).to.equal(`Your test wallet: ${wallet}\n`); // keeps the same wallet
+
+      expect((await run("deploy.js", ["--testnet"], env)).text).to.include("enough test ETH");
+      await chain.send("hardhat_setBalance", [wallet, ethers.toQuantity(ethers.parseEther("0.1"))]);
+      const deployed = await run("deploy.js", ["--testnet"], env);
+      expect(deployed.ok, deployed.text).to.equal(true);
+      const record = JSON.parse(fs.readFileSync(path.join(folder, "deployments", "84532.json"), "utf8"));
+      expect(record.details.Delivery.args).to.deep.equal([record.contracts.TradeCore, record.contracts.Jury, "3600"]);
+      expect((await run("deploy.js", ["--testnet"], env)).text).to.include("Already deployed");
+      expect((await run("play.js", ["status"], { ...env, PLAYER: "1" })).text).to.include("unset PLAYER");
+
+      const game = await run("testnet-game.js", [], env);
+      expect(game.ok, game.text).to.equal(true);
+      expect(game.text).to.include("You won!").and.include("0.0002 ETH sent to " + wallet).and.not.include(key);
+      expect(game.text.match(/https:\/\/base-sepolia\.blockscout\.com\/tx\/0x[0-9a-f]{64}/g)).to.have.length(11);
+    } finally {
+      chain.destroy();
+      await standIn.close();
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

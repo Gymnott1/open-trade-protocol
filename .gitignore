@@ -7,4 +7,5 @@ coverage/
 .env.*
 !.env.example
 .secrets/
+.player2/
 deployments/31337.json

@@ -147,12 +147,12 @@ describe("Queue: cannot be stalled", () => {
       return Number(gas);
     };
     const before = await cost();
-    for (let i = 0; i < 25; i++) { // 25 leftovers would cost over 50,000 gas to step over
+    for (let i = 0; i < 25; i++) { // stepping over 25 leftovers would cost over 100,000 gas; which jurors are drawn moves it by up to 23,000
       const id = await fakeCase();
       await w.jury.connect(w.signers[17]).drop(id);
       await w.jury.connect(w.signers[18]).drop(id);
     }
-    expect(await cost()).to.be.lessThan(before + 15_000);
+    expect(await cost()).to.be.lessThan(before + 40_000);
   });
 });
 
