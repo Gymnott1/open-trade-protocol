@@ -10,6 +10,8 @@ export const DEPOSIT = E("0.3");
 export const JURY_WINDOW = 3600;
 export const ANSWER_WINDOW = 24 * 3600;
 export const RIDER_WAIT = 300;
+export const DAY = 24 * 3600;
+export const MAX_WAIT = 7 * DAY; // longest a case may wait for jurors
 export const salt = newSecret;
 export const skip = (seconds) => networkHelpers.time.increase(seconds);
 export const mine = (blocks) => networkHelpers.mine(blocks);
@@ -49,6 +51,15 @@ export class World {
 
   async expectBalances(pairs) {
     for (const [who, amount] of pairs) expect(await this.bal(who)).to.equal(amount);
+  }
+
+  /** Arguments for an `agree` call that is valid now. */
+  async offerArgs(id, shares, seconds = 600) {
+    return [id, shares, (await networkHelpers.time.latest()) + seconds, await this.core.offerEpoch(id)];
+  }
+
+  async offer(who, id, shares, seconds) {
+    return this.core.connect(who).agree(...(await this.offerArgs(id, shares, seconds)));
   }
 
   async createGame(players, maxRounds = 3) {
@@ -118,7 +129,7 @@ export class World {
   /** Every free juror leaves, so no jury can be seated and the case becomes void. */
   async voidCase(caseId) {
     for (const j of this.jurors) await this.jury.connect(j).leave();
-    await skip(3 * JURY_WINDOW + 1);
+    await skip(MAX_WAIT + 1);
     await this.jury.giveUp(caseId);
     expect((await this.jury.info(caseId)).ruling).to.equal(0n);
   }

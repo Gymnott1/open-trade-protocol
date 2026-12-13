@@ -25,8 +25,8 @@ describe("Attack: reentrancy on withdraw", () => {
     const id = await eventId(w.rps.create([p.target, a.address], E("1"), 60, 1), w.rps, "Created");
     await exec(p, w.core, "fund", [id], E("1"));
     await w.core.connect(a).fund(id, { value: E("1") });
-    await exec(p, w.core, "agree", [id, [E("1"), E("1")]]);
-    await w.core.connect(a).agree(id, [E("1"), E("1")]);
+    await exec(p, w.core, "agree", await w.offerArgs(id, [E("1"), E("1")]));
+    await w.offer(a, id, [E("1"), E("1")]);
     await p.arm(w.core.target, w.core.interface.encodeFunctionData("withdraw"));
     await exec(p, w.core, "withdraw");
     expect(await p.attempts()).to.equal(1n);
@@ -53,8 +53,8 @@ describe("Attack: reentrancy on withdraw", () => {
     const id = await eventId(w.rps.create([p.target, a.address], E("1"), 60, 1), w.rps, "Created");
     await exec(p, w.core, "fund", [id], E("1"));
     await w.core.connect(a).fund(id, { value: E("1") });
-    await exec(p, w.core, "agree", [id, [E("1"), E("1")]]);
-    await w.core.connect(a).agree(id, [E("1"), E("1")]);
+    await exec(p, w.core, "agree", await w.offerArgs(id, [E("1"), E("1")]));
+    await w.offer(a, id, [E("1"), E("1")]);
     await p.setRefuse(true);
     await expect(exec(p, w.core, "withdraw")).to.be.revertedWith("send failed");
     expect(await w.core.balances(p.target)).to.equal(E("1"));
@@ -213,16 +213,16 @@ describe("Attack: a juror who is a party", () => {
 describe("Attack: draining or locking money", () => {
   it("agree: rejects splits that do not equal the pot, outsiders and closed trades", async () => {
     const id = await w.newGame([a, b]);
-    await expect(w.core.connect(outsider).agree(id, [E("1"), E("1")])).to.be.revertedWith("not a party");
+    await expect(w.offer(outsider, id, [E("1"), E("1")])).to.be.revertedWith("not a party");
     for (const [shares, why] of [[[E("2"), E("1")], "must split whole pot"], [[E("1"), 0n], "must split whole pot"], [[E("2")], "length"]]) {
-      await w.core.connect(a).agree(id, shares);
-      await expect(w.core.connect(b).agree(id, shares)).to.be.revertedWith(why);
+      await w.offer(a, id, shares);
+      await expect(w.offer(b, id, shares)).to.be.revertedWith(why);
     }
     const huge = ethers.MaxUint256;
-    await w.core.connect(a).agree(id, [huge, E("2") + 1n]); // would wrap around to 2 ETH without overflow checks
-    await expect(w.core.connect(b).agree(id, [huge, E("2") + 1n])).to.be.revertedWithPanic(0x11);
-    for (const p of [a, b]) await w.core.connect(p).agree(id, [E("1"), E("1")]);
-    await expect(w.core.connect(a).agree(id, [E("1"), E("1")])).to.be.revertedWith("not active");
+    await w.offer(a, id, [huge, E("2") + 1n]); // would wrap around to 2 ETH without overflow checks
+    await expect(w.offer(b, id, [huge, E("2") + 1n])).to.be.revertedWithPanic(0x11);
+    for (const p of [a, b]) await w.offer(p, id, [E("1"), E("1")]);
+    await expect(w.offer(a, id, [E("1"), E("1")])).to.be.revertedWith("not active");
   });
 
   it("expire and cancel: pay once, only at the right time", async () => {
@@ -261,61 +261,29 @@ describe("Attack: draining or locking money", () => {
   it("settling by agreement during a dispute does not pay twice or trap the jury deposits", async () => {
     const o = await w.pickedUpOrder();
     const caseId = await w.openAndAnswer(o.id, o.rider, o.buyer);
-    for (const p of [o.buyer, o.seller, o.rider]) await w.core.connect(p).agree(o.id, [E("2.2"), E("1"), E("2")]);
+    for (const p of [o.buyer, o.seller, o.rider]) await w.offer(p, o.id, [E("2.2"), E("1"), E("2")]);
     await w.vote(caseId, await w.seat(caseId), [1, 1, 1]);
     await w.delivery.resolve(o.id);
     await w.expectBalances([[o.buyer, E("2.2")], [o.seller, E("1")], [o.rider, E("2")]]);
     expect(await w.jury.balances(o.rider.address)).to.equal(DEPOSIT);
   });
 
-  it("jurors who register late can still rescue a case after a reseed", async () => {
+  it("jurors who register late can still rescue a waiting case", async () => {
     const o = await w.pickedUpOrder();
     const caseId = await w.openAndAnswer(o.id, o.rider, o.buyer);
     for (const j of w.jurors) await w.jury.connect(j).leave();
     await mine(6);
-    for (const j of w.jurors.slice(0, 3)) await w.jury.connect(j).register({ value: STAKE });
     await expect(w.jury.draw(caseId)).to.be.revertedWith("not enough jurors");
-    await mine(256);
-    await w.jury.draw(caseId); // seed too old: picks a new one
+    for (const j of w.jurors.slice(0, 3)) await w.jury.connect(j).register({ value: STAKE });
+    await w.jury.draw(caseId); // the seed is older than these jurors: picks a new one
     expect(await w.seat(caseId)).to.have.length(3);
-  });
-
-  it("KNOWN GAP: a seller can fill the jury with fake cases so the buyer cannot dispute", async () => {
-    const o = await w.deliveredOrder(); // the seller sent a brick
-    const [x, y] = [w.signers[17], w.signers[18]]; // two wallets the seller owns
-    const before = await held(w.jury);
-    const fakes = [];
-    for (let i = 0; i < 2; i++) {
-      const caseId = await eventId(
-        w.jury.connect(x).open(x.address, y.address, ethers.ZeroAddress, { value: DEPOSIT }), w.jury, "Opened");
-      await w.jury.connect(y).respond(caseId, { value: DEPOSIT });
-      fakes.push(caseId);
-    }
-    for (const f of fakes) await w.seat(f);
-    expect((await held(w.jury)) - before).to.equal(4n * DEPOSIT);
-    await expect(w.delivery.connect(o.buyer).dispute(o.id, { value: DEPOSIT })).to.be.revertedWith("not enough jurors");
-    await skip(601);
-    await w.delivery.finalize(o.id);
-    await w.expectBalances([[o.buyer, 0n], [o.seller, E("3")]]);
-  });
-
-  it("KNOWN GAP: a loser can accept an old draw offer after seeing the moves", async () => {
-    const id = await w.newGame([a, b]);
-    const even = [E("1"), E("1")];
-    await w.core.connect(a).agree(id, even); // offered before playing, never accepted
-    const [sa, sb] = [salt(), salt()];
-    await w.rps.connect(a).commit(id, await w.rps.hashMove(id, 1, a.address, ROCK, sa));
-    await w.rps.connect(b).commit(id, await w.rps.hashMove(id, 1, b.address, SCISSORS, sb));
-    await w.rps.connect(a).reveal(id, ROCK, sa);
-    await w.core.connect(b).agree(id, even); // b sees the loss coming and takes the old offer
-    await w.expectBalances([[a, E("1")], [b, E("1")]]);
   });
 
   it("an offer can be replaced, which withdraws it", async () => {
     const id = await w.newGame([a, b]);
-    await w.core.connect(a).agree(id, [E("1"), E("1")]);
-    await w.core.connect(a).agree(id, [E("2"), 0n]);
-    await w.core.connect(b).agree(id, [E("1"), E("1")]);
+    await w.offer(a, id, [E("1"), E("1")]);
+    await w.offer(a, id, [E("2"), 0n]);
+    await w.offer(b, id, [E("1"), E("1")]);
     expect(await w.core.isActive(id)).to.equal(true);
   });
 });

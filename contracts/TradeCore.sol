@@ -11,19 +11,28 @@ contract TradeCore {
         State state;
         uint64 fundBy;
         uint64 expiry;       // safety exit if a rulebook gets stuck
+        bool held;           // a dispute is open: expire() must wait for its result
         uint256 pot;
         address[] parties;
         uint256[] amounts;
     }
 
+    struct Offer {
+        bytes32 hash;        // the split and the offerEpoch it was made in
+        uint64 validUntil;
+    }
+
     uint256 public nextId = 1;
     mapping(uint256 => Trade) private trades;
     mapping(uint256 => mapping(address => bool)) public funded;
-    mapping(uint256 => mapping(address => bytes32)) private agreed;
+    mapping(uint256 => mapping(address => Offer)) private offers;
+    mapping(uint256 => uint256) public offerEpoch; // goes up when the trade moves on, which cancels all offers
     mapping(address => uint256) public balances;
 
     event Opened(uint256 indexed id, address indexed module, address[] parties, uint256[] amounts);
     event Funded(uint256 indexed id, address indexed party);
+    event Offered(uint256 indexed id, address indexed party, uint256[] shares, uint64 validUntil);
+    event Held(uint256 indexed id);
     event Closed(uint256 indexed id, uint256[] shares);
 
     function open(address[] calldata parties, uint256[] calldata amounts, uint64 fundBy, uint64 expiry)
@@ -37,7 +46,7 @@ contract TradeCore {
             for (uint256 j; j < i; j++) require(parties[i] != parties[j], "duplicate");
         }
         id = nextId++;
-        trades[id] = Trade(msg.sender, State.Funding, fundBy, expiry, 0, parties, amounts);
+        trades[id] = Trade(msg.sender, State.Funding, fundBy, expiry, false, 0, parties, amounts);
         emit Opened(id, msg.sender, parties, amounts);
     }
 
@@ -68,19 +77,41 @@ contract TradeCore {
         _close(id, shares);
     }
 
-    /// Free way out of any trade: every party submits the identical split.
-    function agree(uint256 id, uint256[] calldata shares) external {
+    /// The trade moved on, so offers made before this step no longer count.
+    function clearOffers(uint256 id) external {
+        require(msg.sender == trades[id].module, "not module");
+        offerEpoch[id]++;
+    }
+
+    /// A dispute is open: from now on only settle() or agree() can close the trade.
+    /// A rulebook must only call this if anyone can push its dispute to an end.
+    function hold(uint256 id) external {
+        require(msg.sender == trades[id].module, "not module");
+        trades[id].held = true;
+        emit Held(id);
+    }
+
+    /// Free way out of any trade: every party submits the identical split before the others' offers end.
+    /// `epoch` is the offerEpoch the caller saw, so an answer that arrives after a step in the trade is rejected.
+    function agree(uint256 id, uint256[] calldata shares, uint64 validUntil, uint256 epoch) external {
         Trade storage t = trades[id];
         require(t.state == State.Active, "not active");
+        require(block.timestamp <= validUntil, "offer expired");
+        require(epoch == offerEpoch[id], "trade moved on");
         _index(t, msg.sender);
-        bytes32 h = keccak256(abi.encode(shares));
-        agreed[id][msg.sender] = h;
-        for (uint256 i; i < t.parties.length; i++) if (agreed[id][t.parties[i]] != h) return;
+        bytes32 h = keccak256(abi.encode(epoch, shares));
+        offers[id][msg.sender] = Offer(h, validUntil);
+        emit Offered(id, msg.sender, shares, validUntil);
+        for (uint256 i; i < t.parties.length; i++) {
+            Offer storage o = offers[id][t.parties[i]];
+            if (o.hash != h || block.timestamp > o.validUntil) return;
+        }
         _close(id, shares);
     }
 
     function expire(uint256 id) external {
         Trade storage t = trades[id];
+        require(!t.held, "dispute open");
         require(t.state == State.Active && block.timestamp > t.expiry, "not expired");
         _close(id, t.amounts);
     }

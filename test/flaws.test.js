@@ -1,10 +1,9 @@
 // Each flaw found in the original contracts. These tests failed before the fix and pass after it.
 import { expect } from "chai";
 import {
-  ANSWER_WINDOW, DEPOSIT, E, RIDER_WAIT, STAKE, deployAll, deployWith, ethers, mine, networkHelpers, skip,
+  ANSWER_WINDOW, DAY, DEPOSIT, E, RIDER_WAIT, STAKE, deployAll, deployWith, ethers, mine, networkHelpers, skip,
 } from "./helpers.js";
 
-const DAY = 24 * 3600;
 const { time } = networkHelpers;
 const load = () => networkHelpers.loadFixture(deployAll);
 
@@ -35,16 +34,6 @@ describe("Flaw 1: a void jury case rewarded theft", () => {
     await skip(2 * DAY + 1);
     await w.delivery.noPickup(id);
     await w.expectBalances([[buyer, E("2.2")], [seller, E("1")], [rider, E("2")]]);
-  });
-
-  it("a dispute is rejected when fewer than 3 eligible jurors are free", async () => {
-    const w = await load();
-    const { id, buyer, seller } = await w.deliveredOrder();
-    for (const j of w.jurors.slice(0, 5)) await w.jury.connect(j).leave(); // 2 neutral jurors left
-    await w.jury.connect(seller).register({ value: STAKE }); // 3 in the pool, but the seller is a party
-    await expect(w.delivery.connect(buyer).dispute(id, { value: DEPOSIT })).to.be.revertedWith("not enough jurors");
-    await w.jury.connect(w.jurors[0]).register({ value: STAKE });
-    await w.delivery.connect(buyer).dispute(id, { value: DEPOSIT });
   });
 });
 
@@ -89,12 +78,12 @@ describe("Flaw 2: an offline buyer could lose everything", () => {
     await w.newOrder({ window: 2 * RIDER_WAIT });
   });
 
-  it("a jury too slow for the 30-day expiry cannot be used", async () => {
-    await expect(deployWith({ juryWindow: 132481 })).to.be.revertedWith("jury too slow");
+  it("a jury too slow for the 40-day expiry cannot be used", async () => {
+    await expect(deployWith({ juryWindow: 187201 })).to.be.revertedWith("jury too slow");
   });
 
-  it("the slowest possible dispute still settles before the 30-day expiry", async () => {
-    const w = await deployWith({ juryWindow: 132480 });
+  it("the slowest possible dispute still settles before the 40-day expiry", async () => {
+    const w = await deployWith({ juryWindow: 187200 });
     const { id, code, buyer, seller, rider } = await w.fundedOrder({ window: DAY });
     const last = async () => time.setNextBlockTimestamp((await w.delivery.order(id)).deadline);
     await last();
@@ -113,6 +102,7 @@ describe("Flaw 2: an offline buyer could lose everything", () => {
       await time.setNextBlockTimestamp((await w.jury.info(caseId)).revealBy + 1n);
       await w.jury.tally(caseId);
       // silent jurors were slashed and removed; refill the pool
+      // (the first draw already used up the 7 days in line)
       if (attempt < 2) for (const j of seated) await w.jury.connect(j).register({ value: STAKE });
     }
     await w.delivery.resolve(id);
@@ -139,7 +129,7 @@ describe("Flaw 4: disputes could open on closed trades", () => {
   it("a dispute is rejected once the trade was settled by agreement", async () => {
     const w = await load();
     const { id, buyer, seller, rider } = await w.pickedUpOrder();
-    for (const p of [buyer, seller, rider]) await w.core.connect(p).agree(id, [E("2.2"), E("1"), E("2")]);
+    for (const p of [buyer, seller, rider]) await w.offer(p, id, [E("2.2"), E("1"), E("2")]);
     await skip(RIDER_WAIT);
     await expect(w.delivery.connect(rider).dispute(id, { value: DEPOSIT })).to.be.revertedWith("trade closed");
   });

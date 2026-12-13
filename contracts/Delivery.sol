@@ -31,7 +31,7 @@ contract Delivery {
 
     uint256 private constant PICKUP_LIMIT = 2 days;
     uint256 private constant MAX_WINDOW = 1 days;
-    uint256 private constant EXPIRY = 30 days;
+    uint256 private constant EXPIRY = 40 days;
     uint256 private constant SPARE = 2 days;  // slack for people to send the closing transactions
 
     event Ordered(uint256 indexed id, address buyer, address seller, address rider);
@@ -39,7 +39,8 @@ contract Delivery {
 
     constructor(TradeCore c, Jury j, uint32 _riderWait) {
         require(_riderWait > 0 && 2 * uint256(_riderWait) <= MAX_WINDOW, "rider wait");
-        // Latest pickup + latest delivery + latest objection + slowest case must end before expiry.
+        // Latest pickup + latest delivery + latest objection + slowest case, waiting in line
+        // included, must end before expiry.
         require(PICKUP_LIMIT + 2 * MAX_WINDOW + j.maxDuration() + SPARE <= EXPIRY, "jury too slow");
         core = c; jury = j; riderWait = _riderWait;
     }
@@ -68,6 +69,7 @@ contract Delivery {
         Order storage o = orders[id];
         require(msg.sender == o.seller && o.stage == Stage.Ordered, "seller only");
         o.sellerReady = true;
+        core.clearOffers(id);
     }
 
     function pickUp(uint256 id) external {
@@ -124,6 +126,7 @@ contract Delivery {
         // deadline = pickup time + window while the stage is PickedUp
         require(msg.sender == o.buyer || block.timestamp + o.window >= uint256(o.deadline) + riderWait, "too early");
         _to(id, o, Stage.Disputed);
+        core.hold(id);
         o.caseId = jury.open{value: msg.value}(msg.sender, other, third);
     }
 
@@ -171,6 +174,7 @@ contract Delivery {
 
     function _to(uint256 id, Order storage o, Stage s) private {
         o.stage = s;
+        core.clearOffers(id);
         emit StageChanged(id, s);
     }
 }

@@ -4,7 +4,7 @@ import "./TradeCore.sol";
 
 /// Rulebook for 2-10 players. Moves: 1 rock, 2 paper, 3 scissors.
 /// Use 2 players only when the stake has real value: with 3 or more, friends can gang up
-/// on an honest player (see "KNOWN GAP" in test/attacks.test.js).
+/// on an honest player (see "KNOWN GAP" in test/attacks.test.js). Future work: a knockout of pairs.
 contract RockPaperScissors {
     struct Game {
         uint8 round;
@@ -64,6 +64,7 @@ contract RockPaperScissors {
         require(alive[id][msg.sender], "not in game");
         require(commits[id][g.round][msg.sender] == 0 && h != 0, "already committed");
         commits[id][g.round][msg.sender] = h;
+        core.clearOffers(id);
     }
 
     function reveal(uint256 id, uint8 move, bytes32 salt) external {
@@ -74,6 +75,7 @@ contract RockPaperScissors {
         require(move >= 1 && move <= 3, "bad move");
         require(commits[id][g.round][msg.sender] == hashMove(id, g.round, msg.sender, move, salt), "hash mismatch");
         moves[id][g.round][msg.sender] = move;
+        core.clearOffers(id);
         emit Revealed(id, g.round, msg.sender, move);
     }
 
@@ -122,6 +124,7 @@ contract RockPaperScissors {
         g.round++;
         g.commitBy = uint64(block.timestamp + g.window);
         g.revealBy = g.commitBy + g.window;
+        core.clearOffers(id);
         emit RoundStarted(id, g.round, g.commitBy, g.revealBy);
     }
 

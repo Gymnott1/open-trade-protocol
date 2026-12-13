@@ -72,9 +72,9 @@ describe("Core", () => {
 
   it("refund needs everyone to agree", async () => {
     const id = await w.newGame([a, b]);
-    await w.core.connect(a).agree(id, [E("1"), E("1")]);
+    await w.offer(a, id, [E("1"), E("1")]);
     await w.expectBalances([[a, 0n]]);
-    await w.core.connect(b).agree(id, [E("1"), E("1")]);
+    await w.offer(b, id, [E("1"), E("1")]);
     await w.expectBalances([[a, E("1")], [b, E("1")]]);
   });
 });
