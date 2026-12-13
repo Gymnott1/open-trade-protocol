@@ -1,6 +1,6 @@
 # Open Trade Protocol: MVP
 
-Status on 13 December 2026: the four contracts below **compile** with Solidity 0.8.26. The tests are written but **have not completed a run**. Nothing is audited or deployed. Use test money only.
+Status on 13 December 2026: the contracts are written in Solidity 0.8.26 and their tests pass on a local chain, including attack tests and randomised money checks. Two players can play from the command line on a local chain. Nothing is audited or deployed to a public network. Use test money only.
 
 ## 1. The idea
 
@@ -17,7 +17,8 @@ A protocol nobody has to supervise, for any trade except loans.
 | In | Later |
 |---|---|
 | Core escrow | Token and stablecoin support |
-| Rock paper scissors, 2 to 10 players | Web app and QR codes |
+| Rock paper scissors, 2 to 10 players (2 only if the stake has real value) | Web app and QR codes |
+| Waiting line for juries | Pairs knockout for 3 or more players |
 | Delivery with buyer, seller and rider | Services with milestones |
 | 3-juror disputes with secret voting | Appeals, bigger juries |
 | Mutual agreement refund | Reputation and deposits sized to risk |
@@ -84,13 +85,15 @@ sequenceDiagram
 | Max rounds reached | Survivors split the pot |
 | Someone never funds | Everyone who paid is refunded |
 
+**Three or more players: test money only.** Friends can gang up on one honest player. If that player reveals first, a friend can hide a losing move so the other friend wins, which cuts the honest player's chance from 33% to 17% with three players. The contract does not block this yet. Future work: play in pairs, knockout style, with a random bye.
+
 ### 4.2 Delivery
 
 | Step | Who | Action |
 |---|---|---|
-| 1 | Buyer | Creates the order and keeps a secret code; only its hash is stored |
+| 1 | Buyer | Creates the order and keeps a new random code; only its hash is stored, and a used hash is rejected |
 | 2 | All three | Fund: buyer price + fee, seller bond, rider bond (at least the price) |
-| 3 | Seller, then rider | Confirm handover and pickup |
+| 3 | Seller, then rider | Confirm handover and pickup, within 2 days of the order |
 | 4 | Buyer | Shows the code (QR) after receiving the parcel |
 | 5 | Rider | Submits the code |
 | 6 | Anyone | After the objection window, finalises payment |
@@ -100,8 +103,12 @@ sequenceDiagram
 | No pickup in time | Everyone refunded |
 | Rider vanishes with goods | Buyer refunded, seller gets the rider bond |
 | Buyer says wrong goods | Buyer against seller; rider is still paid |
-| Rider says buyer withholds the code | Rider against buyer |
-| Everyone agrees on a split | Settles free |
+| Rider says buyer withholds the code | Rider against buyer, once the rider has waited the minimum time after pickup |
+| Nobody acts for 40 days | Everyone refunded, unless a dispute is open |
+
+The order's delivery window must be at least twice the rider's minimum wait (1 hour by default, set at deployment), so the rider always has time to dispute before `claimLate` opens.
+
+**Settling by agreement.** In any trade, everyone can call `agree` with the same split and it settles free. Each offer has a deadline chosen by the person making it. Every step in the trade (start, commit, reveal, new round, handover, pickup, delivery, dispute) cancels all pending offers, so nobody can accept an old offer after learning something new.
 
 ### 4.3 Disputes
 
@@ -110,10 +117,10 @@ stateDiagram-v2
   [*] --> AwaitingResponse: claimant deposits
   AwaitingResponse --> Done: no answer, claim stands
   AwaitingResponse --> AwaitingDraw: other side deposits
-  AwaitingDraw --> Voting: 3 jurors drawn
-  AwaitingDraw --> Done: both drop it, or no jury seated
+  AwaitingDraw --> Voting: first in line, 3 jurors drawn
+  AwaitingDraw --> Done: both drop it, or 7 days without a jury, void
   Voting --> Done: majority
-  Voting --> AwaitingDraw: no majority, new jurors
+  Voting --> AwaitingDraw: no majority, back to the front of the line
   Voting --> Done: 3 failed juries, void
 ```
 
@@ -126,6 +133,24 @@ The claimant must prove the claim. Jurors answer "proven" or "not proven".
 | Does not commit or reveal | Loses the whole stake |
 
 The winner gets the deposit back. The loser's deposit pays the jurors. A void case returns both deposits.
+
+**Time to answer:** 24 hours by default, set at deployment.
+
+**The line.** A dispute is accepted even when no jurors are free, and the order stays frozen.
+
+- A case joins the line when the other side answers. First come, first served, and anyone may call `draw` for the first case.
+- A case waits at most 7 days, then it is void. After a failed jury it returns to the front, with whatever is left of its 7 days or 3 voting windows, whichever is longer.
+- Dropped and finished cases leave the line at once. A case is passed over only while it is overdue, or while its own people leave it with fewer than 3 possible jurors.
+- Jurors who became free after a case's random seed was fixed cannot sit with that seed. If too few others are free, `draw` picks a new seed.
+
+**Void delivery disputes**
+
+| Situation | Result |
+|---|---|
+| Code was submitted | Paid as a successful delivery |
+| Code was not submitted | Buyer refunded; seller gets the price from the rider's bond and the seller's bond back; rider gets the rest |
+
+**Time limits.** The slowest possible dispute, waiting included, ends at least 2 days before the 40-day expiry. `Delivery` refuses to deploy with a jury too slow for that. While a dispute is open, `expire` is blocked; anyone can push the dispute to its end.
 
 ## 5. Proof and risk
 
@@ -152,26 +177,30 @@ To make cheating lose money on average: `deposit > gain Ã— (chance of escaping Ã
 | Bookings and learning | Appointment, ticket, tutoring, course, consultation |
 | Groups and conditions | Group buying, crowdfunding, shared pot, prize, reward, subscription, warranty, currency swap |
 
-A new trade type is a new rulebook contract that calls `open` and `settle` on TradeCore. Users must check which rulebook they are funding.
+A new trade type is a new rulebook contract that calls `open` and `settle` on TradeCore, `clearOffers` at every step, and `hold` when a dispute opens. Users must check which rulebook they are funding.
 
 ## 7. Known gaps and risks
 
-1. **Randomness is weak.** `blockhash` can be influenced, and a draw can be retried by waiting until it expires. Use a verifiable random source before real money.
+1. **Randomness is weak.** `blockhash` can be influenced, and a draw can be retried by waiting until its seed expires. With a very small pool, a juror can also leave and rejoin to force a new seed. Use a verifiable random source before real money.
 2. **Juries can be bought.** One person can register many jurors. Trade value must stay well below the cost of controlling the pool.
 3. **No appeals.** One small jury decides.
-4. **No-pickup blame is not decided.** Everyone is refunded, so a seller who never ships does not yet lose the bond.
-5. **Agreement during a dispute** settles the trade money but leaves the jury case running.
-6. **Juror draw cost grows with the pool,** and each juror takes one case at a time.
-7. **Games can be started while a friend is offline** once all have paid. Losing your secret means forfeiting.
-8. **30-day expiry** refunds everyone. A winner who never calls `resolve` or `finalize` loses the win.
-9. **No audit.** Treat all code as experimental.
+4. **No-pickup blame is not decided.** Everyone is refunded, so a seller who never ships does not yet lose the bond. A seller should not let go of the goods until the rider's `pickUp` is on chain.
+5. **Agreement during a dispute** settles the trade money but leaves the jury case running. Votes revealed inside the jury do not cancel offers, so use short offer deadlines during a dispute.
+6. **Flooding the line.** Someone can still open many fake cases ahead of a dispute so that it waits 7 days and becomes void. Each case that reaches a verdict costs them a deposit. Deposits must be large enough for the trades they protect.
+7. **Juror draw cost grows with the pool,** by about 5,300 gas per juror, and each juror takes one case at a time.
+8. **Friends can gang up in games of 3 or more.** See 4.1.
+9. **Games can be started while a friend is offline** once all have paid. Losing your secret means forfeiting.
+10. **Expiry** refunds everyone, after 30 days for games and 40 for deliveries. A winner who never calls `resolve` or `finalize` loses the win.
+11. **Void cases can hurt the honest side.** An honest rider pays the price if the buyer withholds the code and no jury decides.
+12. **A rulebook can block expiry** by holding a trade. Users must trust the rulebook they fund; `agree` still works.
+13. **No audit.** Treat all code as experimental.
 
 ## 8. Tools
 
 | Need | Tool |
 |---|---|
 | Contracts | Solidity 0.8.26 (viaIR, optimiser on) |
-| Build and test | Hardhat or Foundry |
+| Build and test | Hardhat 3 |
 | Client | Node.js, ethers v6 |
 | Wallet | MetaMask or any EVM wallet |
 | Testnet | Base Sepolia (chain id 84532) |
@@ -181,17 +210,19 @@ A new trade type is a new rulebook contract that calls `open` and `settle` on Tr
 
 | Phase | Done when |
 |---|---|
-| 1. Contracts and tests | All tests pass, including attacks and money accounting |
-| 2. Command line | Two friends finish a game on a local chain |
+| 1. Contracts and tests (done) | All tests pass, including attacks and money accounting |
+| 2. Command line (done) | Two friends finish a game on a local chain |
 | 3. Testnet | The same game runs on Base Sepolia |
 | 4. Web app | Play from a phone browser |
-| 5. Hardening | Verifiable randomness, appeals, simulation of cheaters, outside audit |
+| 5. Hardening | Verifiable randomness, appeals, pairs knockout for 3 or more players, simulation of cheaters, outside audit |
 
 ## 10. Legal check before real money
 
 This is not legal advice. In Kenya, the [gambling conduct regulations 2026](https://gra.go.ke/wp-content/uploads/2026/03/18.03.26-GRA-THE-GAMBLING-CONTROL-CONDUCT-OF-GAMBLING-OPERATIONS-REGULATIONS-2026.pdf) (the version found may be a draft) prohibit virtual assets for gambling without approval. Crypto businesses such as custodial wallets and payment processors [need a licence](https://itweb.africa/article/kenya-enforces-mandatory-crypto-licensing/DZQ587V8WxkqzXy2). Ask a lawyer.
 
 ## Appendix: code
+
+The code below is copied from the repository by `npm run docs`, and a test checks that it matches.
 
 ### contracts/TradeCore.sol
 
@@ -209,19 +240,28 @@ contract TradeCore {
         State state;
         uint64 fundBy;
         uint64 expiry;       // safety exit if a rulebook gets stuck
+        bool held;           // a dispute is open: expire() must wait for its result
         uint256 pot;
         address[] parties;
         uint256[] amounts;
     }
 
+    struct Offer {
+        bytes32 hash;        // the split and the offerEpoch it was made in
+        uint64 validUntil;
+    }
+
     uint256 public nextId = 1;
     mapping(uint256 => Trade) private trades;
     mapping(uint256 => mapping(address => bool)) public funded;
-    mapping(uint256 => mapping(address => bytes32)) private agreed;
+    mapping(uint256 => mapping(address => Offer)) private offers;
+    mapping(uint256 => uint256) public offerEpoch; // goes up when the trade moves on, which cancels all offers
     mapping(address => uint256) public balances;
 
     event Opened(uint256 indexed id, address indexed module, address[] parties, uint256[] amounts);
     event Funded(uint256 indexed id, address indexed party);
+    event Offered(uint256 indexed id, address indexed party, uint256[] shares, uint64 validUntil);
+    event Held(uint256 indexed id);
     event Closed(uint256 indexed id, uint256[] shares);
 
     function open(address[] calldata parties, uint256[] calldata amounts, uint64 fundBy, uint64 expiry)
@@ -235,7 +275,7 @@ contract TradeCore {
             for (uint256 j; j < i; j++) require(parties[i] != parties[j], "duplicate");
         }
         id = nextId++;
-        trades[id] = Trade(msg.sender, State.Funding, fundBy, expiry, 0, parties, amounts);
+        trades[id] = Trade(msg.sender, State.Funding, fundBy, expiry, false, 0, parties, amounts);
         emit Opened(id, msg.sender, parties, amounts);
     }
 
@@ -266,19 +306,41 @@ contract TradeCore {
         _close(id, shares);
     }
 
-    /// Free way out of any trade: every party submits the identical split.
-    function agree(uint256 id, uint256[] calldata shares) external {
+    /// The trade moved on, so offers made before this step no longer count.
+    function clearOffers(uint256 id) external {
+        require(msg.sender == trades[id].module, "not module");
+        offerEpoch[id]++;
+    }
+
+    /// A dispute is open: from now on only settle() or agree() can close the trade.
+    /// A rulebook must only call this if anyone can push its dispute to an end.
+    function hold(uint256 id) external {
+        require(msg.sender == trades[id].module, "not module");
+        trades[id].held = true;
+        emit Held(id);
+    }
+
+    /// Free way out of any trade: every party submits the identical split before the others' offers end.
+    /// `epoch` is the offerEpoch the caller saw, so an answer that arrives after a step in the trade is rejected.
+    function agree(uint256 id, uint256[] calldata shares, uint64 validUntil, uint256 epoch) external {
         Trade storage t = trades[id];
         require(t.state == State.Active, "not active");
+        require(block.timestamp <= validUntil, "offer expired");
+        require(epoch == offerEpoch[id], "trade moved on");
         _index(t, msg.sender);
-        bytes32 h = keccak256(abi.encode(shares));
-        agreed[id][msg.sender] = h;
-        for (uint256 i; i < t.parties.length; i++) if (agreed[id][t.parties[i]] != h) return;
+        bytes32 h = keccak256(abi.encode(epoch, shares));
+        offers[id][msg.sender] = Offer(h, validUntil);
+        emit Offered(id, msg.sender, shares, validUntil);
+        for (uint256 i; i < t.parties.length; i++) {
+            Offer storage o = offers[id][t.parties[i]];
+            if (o.hash != h || block.timestamp > o.validUntil) return;
+        }
         _close(id, shares);
     }
 
     function expire(uint256 id) external {
         Trade storage t = trades[id];
+        require(!t.held, "dispute open");
         require(t.state == State.Active && block.timestamp > t.expiry, "not expired");
         _close(id, t.amounts);
     }
@@ -323,6 +385,8 @@ pragma solidity 0.8.26;
 import "./TradeCore.sol";
 
 /// Rulebook for 2-10 players. Moves: 1 rock, 2 paper, 3 scissors.
+/// Use 2 players only when the stake has real value: with 3 or more, friends can gang up
+/// on an honest player (see "KNOWN GAP" in test/attacks.test.js). Future work: a knockout of pairs.
 contract RockPaperScissors {
     struct Game {
         uint8 round;
@@ -382,6 +446,7 @@ contract RockPaperScissors {
         require(alive[id][msg.sender], "not in game");
         require(commits[id][g.round][msg.sender] == 0 && h != 0, "already committed");
         commits[id][g.round][msg.sender] = h;
+        core.clearOffers(id);
     }
 
     function reveal(uint256 id, uint8 move, bytes32 salt) external {
@@ -392,6 +457,7 @@ contract RockPaperScissors {
         require(move >= 1 && move <= 3, "bad move");
         require(commits[id][g.round][msg.sender] == hashMove(id, g.round, msg.sender, move, salt), "hash mismatch");
         moves[id][g.round][msg.sender] = move;
+        core.clearOffers(id);
         emit Revealed(id, g.round, msg.sender, move);
     }
 
@@ -440,6 +506,7 @@ contract RockPaperScissors {
         g.round++;
         g.commitBy = uint64(block.timestamp + g.window);
         g.revealBy = g.commitBy + g.window;
+        core.clearOffers(id);
         emit RoundStarted(id, g.round, g.commitBy, g.revealBy);
     }
 
@@ -490,6 +557,8 @@ contract Jury {
         Ruling ruling;
         uint8 attempt;
         uint64 deadline;     // respond-by or draw-by
+        uint64 queuedAt;
+        uint64 waitLeft;     // seconds of MAX_WAIT not used yet
         uint64 commitBy;
         uint64 revealBy;
         uint256 seedBlock;
@@ -497,15 +566,23 @@ contract Jury {
         address[] jurors;
     }
 
+    uint64 public constant MAX_WAIT = 7 days; // a case waits at most this long for jurors, then it is void
+
     uint256 public immutable stake;
     uint256 public immutable deposit;
-    uint32 public immutable window;
+    uint32 public immutable window;          // seconds for each voting phase
+    uint32 public immutable answerWindow;    // seconds the respondent has to answer
 
     uint256 public nextId = 1;
     address[] public pool;
     mapping(address => uint256) private slot;   // index in pool + 1
+    mapping(address => uint256) private joinedAt; // block in which the juror last became free
     mapping(address => bool) public registered;
     mapping(uint256 => Case) private cases;
+    // Cases waiting for a jury, as a ring that starts and ends at 0. Leaving the ring costs the same
+    // wherever the case stands, so finished cases never pile up in front of others.
+    mapping(uint256 => uint256) private nextInLine;
+    mapping(uint256 => uint256) private prevInLine;
     mapping(uint256 => mapping(uint8 => mapping(address => bytes32))) public commits;
     mapping(uint256 => mapping(uint8 => mapping(address => uint8))) public votes; // 1 proven, 2 not
     mapping(uint256 => mapping(address => bool)) private dropVote;
@@ -513,11 +590,19 @@ contract Jury {
 
     event Opened(uint256 indexed id, address claimant, address respondent);
     event Evidence(uint256 indexed id, address by, bytes32 contentHash);
+    event Reseeded(uint256 indexed id, uint256 seedBlock);
     event Drawn(uint256 indexed id, address[] jurors);
     event Ruled(uint256 indexed id, Ruling ruling);
 
-    constructor(uint256 _stake, uint256 _deposit, uint32 _window) {
-        stake = _stake; deposit = _deposit; window = _window;
+    constructor(uint256 _stake, uint256 _deposit, uint32 _window, uint32 _answerWindow) {
+        stake = _stake; deposit = _deposit; window = _window; answerWindow = _answerWindow;
+    }
+
+    /// Longest a case can last if someone always acts at the last moment:
+    /// the answer, MAX_WAIT in line, up to 3 more windows in line after each of 2 failed juries,
+    /// and commit + reveal for 3 juries.
+    function maxDuration() external view returns (uint256) {
+        return uint256(answerWindow) + MAX_WAIT + (2 * 3 + 3 * 2) * uint256(window);
     }
 
     // ---- juror pool ----
@@ -545,7 +630,7 @@ contract Jury {
         c.respondent = respondent;
         c.excluded = excluded;
         c.status = Status.AwaitingResponse;
-        c.deadline = uint64(block.timestamp + window);
+        c.deadline = uint64(block.timestamp + answerWindow);
         emit Opened(id, claimant, respondent);
     }
 
@@ -553,7 +638,8 @@ contract Jury {
         Case storage c = cases[id];
         require(c.status == Status.AwaitingResponse && block.timestamp <= c.deadline, "closed");
         require(msg.sender == c.respondent && msg.value == deposit, "respondent + deposit");
-        _queueDraw(c);
+        c.waitLeft = MAX_WAIT;
+        _joinLine(id, c, prevInLine[0]);        // at the end
     }
 
     /// Silence has a price: no answer in time means the claim stands.
@@ -570,7 +656,10 @@ contract Jury {
         require(c.status == Status.AwaitingDraw && c.attempt == 0, "too late");
         require(msg.sender == c.claimant || msg.sender == c.respondent, "not a party");
         dropVote[id][msg.sender] = true;
-        if (dropVote[id][c.claimant] && dropVote[id][c.respondent]) _void(id, c);
+        if (dropVote[id][c.claimant] && dropVote[id][c.respondent]) {
+            _leaveLine(id);
+            _void(id, c);
+        }
     }
 
     function submitEvidence(uint256 id, bytes32 contentHash) external {
@@ -580,25 +669,59 @@ contract Jury {
         emit Evidence(id, msg.sender, contentHash);
     }
 
+    /// The case that must be drawn next, or 0 if none can be. First come, first served, except that a
+    /// case is passed over while it is overdue or while its own people leave it fewer than 3 jurors.
+    function nextCase() public view returns (uint256 id) {
+        uint256 free = pool.length;
+        if (free < 3) return 0;
+        for (id = nextInLine[0]; id != 0; id = nextInLine[id]) {
+            Case storage c = cases[id];
+            if (block.timestamp > c.deadline) continue;
+            if (free >= 6 || freeJurors(c.claimant, c.respondent, c.excluded) >= 3) return id;
+        }
+    }
+
+    /// Anyone may draw for the first case in line. If its seed is too old, or older than the jurors
+    /// who are free now, this picks a new seed block instead and must be called again after it.
+    ///
+    /// Every juror gets a score from the seed and the three lowest sit. A score depends on nobody
+    /// else, and jurors who became free after the seed block are skipped, so joining or leaving
+    /// once the seed is public cannot steer the draw.
     function draw(uint256 id) external {
         Case storage c = cases[id];
         require(c.status == Status.AwaitingDraw && block.number > c.seedBlock, "not ready");
+        require(block.timestamp <= c.deadline, "waited too long");
+        uint256 first = nextCase();
+        require(first != 0, "not enough jurors");
+        require(first == id, "not first in line");
         bytes32 seed = blockhash(c.seedBlock);
-        if (seed == 0) { c.seedBlock = block.number + 5; return; }
+        if (seed == 0) { _reseed(id, c); return; }
 
-        address[] memory eligible = new address[](pool.length);
-        uint256 n;
-        for (uint256 i; i < pool.length; i++) {
+        address[3] memory best;
+        uint256[3] memory low = [type(uint256).max, type(uint256).max, type(uint256).max];
+        uint256 size = pool.length;
+        for (uint256 i; i < size; i++) {
             address j = pool[i];
-            if (j != c.claimant && j != c.respondent && j != c.excluded) eligible[n++] = j;
+            if (j == c.claimant || j == c.respondent || j == c.excluded || joinedAt[j] > c.seedBlock) continue;
+            uint256 score = uint256(keccak256(abi.encode(seed, id, j)));
+            if (score < low[0]) {
+                (low[2], low[1], low[0]) = (low[1], low[0], score);
+                (best[2], best[1], best[0]) = (best[1], best[0], j);
+            } else if (score < low[1]) {
+                (low[2], low[1]) = (low[1], score);
+                (best[2], best[1]) = (best[1], j);
+            } else if (score < low[2]) {
+                (low[2], best[2]) = (score, j);
+            }
         }
-        require(n >= 3, "not enough jurors");
+        if (best[2] == address(0)) { _reseed(id, c); return; }
+        _leaveLine(id);
+        uint256 waited = block.timestamp - c.queuedAt;
+        c.waitLeft = waited < c.waitLeft ? c.waitLeft - uint64(waited) : 0;
         delete c.jurors;
         for (uint256 k; k < 3; k++) {
-            uint256 r = k + uint256(keccak256(abi.encode(seed, id, k))) % (n - k);
-            (eligible[k], eligible[r]) = (eligible[r], eligible[k]);
-            c.jurors.push(eligible[k]);
-            _remove(eligible[k]);       // one case at a time
+            c.jurors.push(best[k]);
+            _remove(best[k]);           // one case at a time
         }
         c.status = Status.Voting;
         c.commitBy = uint64(block.timestamp + window);
@@ -610,6 +733,7 @@ contract Jury {
     function giveUp(uint256 id) external {
         Case storage c = cases[id];
         require(c.status == Status.AwaitingDraw && block.timestamp > c.deadline, "not yet");
+        _leaveLine(id);
         _void(id, c);
     }
 
@@ -668,7 +792,7 @@ contract Jury {
 
         if (win == 0) {                                 // no majority: nobody is paid
             c.attempt++;
-            if (c.attempt == 3) _void(id, c); else _queueDraw(c);
+            if (c.attempt == 3) _void(id, c); else _joinLine(id, c, 0); // back to the front
             return;
         }
 
@@ -693,11 +817,36 @@ contract Jury {
 
     function info(uint256 id) external view returns (Case memory) { return cases[id]; }
 
+    /// Jurors who could sit right now on a case between these people.
+    function freeJurors(address claimant, address respondent, address excluded) public view returns (uint256 n) {
+        n = pool.length;
+        if (slot[claimant] != 0) n--;
+        if (slot[respondent] != 0 && respondent != claimant) n--;
+        if (slot[excluded] != 0 && excluded != claimant && excluded != respondent) n--;
+    }
+
     // ---- internal ----
-    function _queueDraw(Case storage c) private {
+    function _joinLine(uint256 id, Case storage c, uint256 behind) private {
+        uint256 ahead = nextInLine[behind];
+        (nextInLine[behind], prevInLine[id]) = (id, behind);
+        (nextInLine[id], prevInLine[ahead]) = (ahead, id);
         c.status = Status.AwaitingDraw;
         c.seedBlock = block.number + 5;
-        c.deadline = uint64(block.timestamp + 3 * uint256(window));
+        c.queuedAt = uint64(block.timestamp);
+        uint256 retry = c.attempt == 0 ? 0 : 3 * uint256(window);   // a new jury always gets some time
+        c.deadline = uint64(block.timestamp + (c.waitLeft > retry ? c.waitLeft : retry));
+    }
+
+    function _leaveLine(uint256 id) private {
+        (uint256 behind, uint256 ahead) = (prevInLine[id], nextInLine[id]);
+        (nextInLine[behind], prevInLine[ahead]) = (ahead, behind);
+        delete nextInLine[id];
+        delete prevInLine[id];
+    }
+
+    function _reseed(uint256 id, Case storage c) private {
+        c.seedBlock = block.number + 5;
+        emit Reseeded(id, c.seedBlock);
     }
 
     function _void(uint256 id, Case storage c) private {
@@ -724,7 +873,7 @@ contract Jury {
         return true;
     }
 
-    function _add(address j) private { pool.push(j); slot[j] = pool.length; }
+    function _add(address j) private { pool.push(j); slot[j] = pool.length; joinedAt[j] = block.number; }
 
     function _remove(address j) private {
         uint256 i = slot[j] - 1;
@@ -767,27 +916,43 @@ contract Delivery {
 
     TradeCore public immutable core;
     Jury public immutable jury;
+    uint32 public immutable riderWait;   // seconds after pickup before the rider may dispute
     mapping(uint256 => Order) private orders;
+    mapping(bytes32 => bool) public codeUsed;
+
+    uint256 private constant PICKUP_LIMIT = 2 days;
+    uint256 private constant MAX_WINDOW = 1 days;
+    uint256 private constant EXPIRY = 40 days;
+    uint256 private constant SPARE = 2 days;  // slack for people to send the closing transactions
 
     event Ordered(uint256 indexed id, address buyer, address seller, address rider);
     event StageChanged(uint256 indexed id, Stage stage);
 
-    constructor(TradeCore c, Jury j) { core = c; jury = j; }
+    constructor(TradeCore c, Jury j, uint32 _riderWait) {
+        require(_riderWait > 0 && 2 * uint256(_riderWait) <= MAX_WINDOW, "rider wait");
+        // Latest pickup + latest delivery + latest objection + slowest case, waiting in line
+        // included, must end before expiry.
+        require(PICKUP_LIMIT + 2 * MAX_WINDOW + j.maxDuration() + SPARE <= EXPIRY, "jury too slow");
+        core = c; jury = j; riderWait = _riderWait;
+    }
 
     /// The buyer creates the order, so only the buyer knows the code.
     function create(address seller, address rider, uint256 price, uint256 fee,
                     uint256 sellerBond, uint256 riderBond, bytes32 codeHash, uint32 window)
         external returns (uint256 id)
     {
-        require(window >= 60 && window <= 1 days, "window");
+        // At least half the window is left for the rider to dispute before claimLate opens.
+        require(window >= 60 && window >= 2 * uint256(riderWait) && window <= MAX_WINDOW, "window");
+        require(!codeUsed[codeHash], "code already used");
+        codeUsed[codeHash] = true;
         require(riderBond >= price, "rider bond below price");
         address[] memory p = new address[](3);
         (p[0], p[1], p[2]) = (msg.sender, seller, rider);
         uint256[] memory a = new uint256[](3);
         (a[0], a[1], a[2]) = (price + fee, sellerBond, riderBond);
-        id = core.open(p, a, uint64(block.timestamp + 1 days), uint64(block.timestamp + 30 days));
+        id = core.open(p, a, uint64(block.timestamp + 1 days), uint64(block.timestamp + EXPIRY));
         orders[id] = Order(msg.sender, seller, rider, price, fee, sellerBond, riderBond,
-                           codeHash, window, uint64(block.timestamp + 2 days), false, Stage.Ordered, 0);
+                           codeHash, window, uint64(block.timestamp + PICKUP_LIMIT), false, Stage.Ordered, 0);
         emit Ordered(id, msg.sender, seller, rider);
     }
 
@@ -795,6 +960,7 @@ contract Delivery {
         Order storage o = orders[id];
         require(msg.sender == o.seller && o.stage == Stage.Ordered, "seller only");
         o.sellerReady = true;
+        core.clearOffers(id);
     }
 
     function pickUp(uint256 id) external {
@@ -846,9 +1012,13 @@ contract Delivery {
         if (msg.sender == o.buyer && o.stage == Stage.Delivered) (other, third) = (o.seller, o.rider);
         else if (msg.sender == o.rider && o.stage == Stage.PickedUp) (other, third) = (o.buyer, o.seller);
         else revert("cannot dispute");
+        require(core.isActive(id), "trade closed");
         require(block.timestamp <= o.deadline, "window closed");
-        o.caseId = jury.open{value: msg.value}(msg.sender, other, third);
+        // deadline = pickup time + window while the stage is PickedUp
+        require(msg.sender == o.buyer || block.timestamp + o.window >= uint256(o.deadline) + riderWait, "too early");
         _to(id, o, Stage.Disputed);
+        core.hold(id);
+        o.caseId = jury.open{value: msg.value}(msg.sender, other, third);
     }
 
     function resolve(uint256 id) external {
@@ -857,8 +1027,11 @@ contract Delivery {
         Jury.Case memory c = jury.info(o.caseId);
         require(c.status == Jury.Status.Done, "jury not done");
         bool proven = c.ruling == Jury.Ruling.Proven;
-        if (c.ruling == Jury.Ruling.Void) _refundAll(id, o);
-        else if (c.claimant == o.buyer) {
+        if (c.ruling == Jury.Ruling.Void) {
+            // Only the buyer can dispute after the code was submitted, only the rider before it.
+            if (c.claimant == o.buyer) _paySuccess(id, o);
+            else _pay(id, o, o.price + o.fee, o.price + o.sellerBond, o.riderBond - o.price);
+        } else if (c.claimant == o.buyer) {
             if (proven) _pay(id, o, o.price + o.sellerBond, 0, o.fee + o.riderBond);
             else _paySuccess(id, o);
         } else {
@@ -892,276 +1065,40 @@ contract Delivery {
 
     function _to(uint256 id, Order storage o, Stage s) private {
         o.stage = s;
+        core.clearOffers(id);
         emit StageChanged(id, s);
     }
 }
 ```
 
-The compile script and draft tests follow. The tests used Ganache and did not finish within two minutes; the cause was not found.
-
-### scripts/compile.js
+### hardhat.config.js
 
 ```js
-const fs = require('fs'), path = require('path'), solc = require('solc');
-const dir = path.join(__dirname, '..', 'contracts');
-module.exports = function compile() {
-  const sources = Object.fromEntries(fs.readdirSync(dir).map(f => [f, { content: fs.readFileSync(path.join(dir, f), 'utf8') }]));
-  const out = JSON.parse(solc.compile(JSON.stringify({
-    language: 'Solidity', sources,
-    settings: { viaIR: true, optimizer: { enabled: true, runs: 200 }, evmVersion: 'paris',
-      outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object', 'evm.deployedBytecode.object'] } } }
-  })));
-  const errors = (out.errors || []).filter(e => e.severity === 'error');
-  if (errors.length) throw new Error(errors.map(e => e.formattedMessage).join('\n'));
-  (out.errors || []).forEach(e => console.warn(e.formattedMessage));
-  const all = {};
-  for (const file of Object.values(out.contracts))
-    for (const [n, c] of Object.entries(file)) all[n] = { abi: c.abi, bytecode: '0x' + c.evm.bytecode.object, size: c.evm.deployedBytecode.object.length / 2 };
-  return all;
-};
+import { defineConfig } from "hardhat/config";
+import toolbox from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
+
+export default defineConfig({
+  plugins: [toolbox],
+  solidity: {
+    version: "0.8.26",
+    settings: {
+      viaIR: true,
+      optimizer: { enabled: true, runs: 200 },
+      evmVersion: "paris",
+    },
+  },
+});
 ```
 
-### test/test.js
+### Other files
 
-```js
-const assert = require('assert');
-const ganache = require('ganache');
-const { ethers } = require('ethers');
-const compile = require('../scripts/compile');
+These are part of the repository and not repeated here.
 
-const E = ethers.parseEther;
-const [ROCK, PAPER, SCISSORS] = [1, 2, 3];
-let provider, eth, signers, core, rps, jury, delivery;
-const salt = () => ethers.hexlify(ethers.randomBytes(32));
-const send = async p => (await p).wait();
-const fails = async (p, why) => assert.rejects(async () => send(p()), undefined, why);
-const skip = async s => { await eth.request({ method: 'evm_increaseTime', params: [s] }); await eth.request({ method: 'evm_mine', params: [] }); };
-const mine = async n => { for (let i = 0; i < n; i++) await eth.request({ method: 'evm_mine', params: [] }); };
-const bal = who => core.balances(who.address);
-const eventId = (rc, c, name) => rc.logs.map(l => { try { return c.interface.parseLog(l); } catch { return null; } }).find(e => e?.name === name).args.id;
-
-async function deploy(art, ...args) {
-  const f = new ethers.ContractFactory(art.abi, art.bytecode, signers[0]);
-  const c = await f.deploy(...args); await c.waitForDeployment(); return c;
-}
-
-async function setup() {
-  eth = ganache.provider({ logging: { quiet: true }, wallet: { totalAccounts: 20, defaultBalance: 1000 } });
-  provider = new ethers.BrowserProvider(eth, undefined, { cacheTimeout: -1 });
-  provider.pollingInterval = 20;
-  signers = await Promise.all([...Array(20).keys()].map(i => provider.getSigner(i)));
-  const a = compile();
-  core = await deploy(a.TradeCore);
-  rps = await deploy(a.RockPaperScissors, core.target);
-  jury = await deploy(a.Jury, E('0.1'), E('0.3'), 3600);
-  delivery = await deploy(a.Delivery, core.target, jury.target);
-}
-
-async function newGame(players, maxRounds = 3) {
-  const rc = await send(rps.create(players.map(p => p.address), E('1'), 60, maxRounds));
-  const id = eventId(rc, rps, 'Created');
-  for (const p of players) await send(core.connect(p).fund(id, { value: E('1') }));
-  await send(rps.start(id));
-  return id;
-}
-
-// null move = that player stays silent
-async function playRound(id, players, picks) {
-  const round = (await rps.game(id)).round;
-  const salts = players.map(salt);
-  for (const [i, p] of players.entries()) if (picks[i])
-    await send(rps.connect(p).commit(id, await rps.hashMove(id, round, p.address, picks[i], salts[i])));
-  if (picks.some(x => !x)) await skip(61);
-  for (const [i, p] of players.entries()) if (picks[i]) await send(rps.connect(p).reveal(id, picks[i], salts[i]));
-  if (picks.some(x => !x)) await skip(61);
-  await send(rps.resolve(id));
-}
-
-async function order() {
-  const [buyer, seller, rider] = [signers[1], signers[2], signers[3]];
-  const code = salt();
-  const hash = await delivery.hashCode(code);
-  const rc = await send(delivery.connect(buyer).create(seller.address, rider.address, E('2'), E('0.2'), E('1'), E('2'), hash, 600));
-  const id = eventId(rc, delivery, 'Ordered');
-  await send(core.connect(buyer).fund(id, { value: E('2.2') }));
-  await send(core.connect(seller).fund(id, { value: E('1') }));
-  await send(core.connect(rider).fund(id, { value: E('2') }));
-  await send(delivery.connect(seller).handOver(id));
-  await send(delivery.connect(rider).pickUp(id));
-  return { id, code, buyer, seller, rider };
-}
-
-const jurorSigners = () => signers.slice(10, 17);
-async function openAndSeat(id, claimant, respondent) {
-  await send(delivery.connect(claimant).dispute(id, { value: E('0.3') }));
-  const caseId = (await delivery.order(id)).caseId;
-  await send(jury.connect(respondent).respond(caseId, { value: E('0.3') }));
-  return caseId;
-}
-async function seat(caseId) {
-  await mine(6); await send(jury.draw(caseId));
-  const seated = (await jury.info(caseId)).jurors;
-  return seated.map(a => jurorSigners().find(s => s.address === a));
-}
-async function vote(caseId, jurors, ballot) {
-  const attempt = (await jury.info(caseId)).attempt;
-  const salts = jurors.map(salt);
-  for (const [i, j] of jurors.entries()) if (ballot[i])
-    await send(jury.connect(j).commitVote(caseId, await jury.hashVote(caseId, attempt, j.address, ballot[i], salts[i])));
-  if (ballot.some(x => !x)) await skip(3601);
-  for (const [i, j] of jurors.entries()) if (ballot[i]) await send(jury.connect(j).revealVote(caseId, ballot[i], salts[i]));
-  if (ballot.some(x => !x)) await skip(3601);
-  await send(jury.tally(caseId));
-}
-
-const tests = {
-  async 'RPS: winner takes the pot and can withdraw'() {
-    const p = [signers[1], signers[2]];
-    const id = await newGame(p);
-    await playRound(id, p, [ROCK, SCISSORS]);
-    assert.equal(await bal(p[0]), E('2'));
-    assert.equal(await bal(p[1]), 0n);
-    await send(core.connect(p[0]).withdraw());
-    await fails(() => core.connect(p[0]).withdraw(), 'no double withdraw');
-  },
-  async 'RPS: draw replays, then winner'() {
-    const p = [signers[1], signers[2]];
-    const id = await newGame(p);
-    await playRound(id, p, [ROCK, ROCK]);
-    assert.equal((await rps.game(id)).round, 2n);
-    await playRound(id, p, [PAPER, ROCK]);
-    assert.equal(await bal(p[0]), E('2'));
-  },
-  async 'RPS: four players, knockout over rounds'() {
-    const p = signers.slice(1, 5);
-    const id = await newGame(p);
-    await playRound(id, p, [ROCK, ROCK, SCISSORS, SCISSORS]);
-    await playRound(id, p.slice(0, 2), [PAPER, ROCK]);
-    assert.equal(await bal(p[0]), E('4'));
-  },
-  async 'RPS: max rounds reached, survivors split'() {
-    const p = [signers[1], signers[2]];
-    const id = await newGame(p, 1);
-    await playRound(id, p, [ROCK, ROCK]);
-    assert.equal(await bal(p[0]), E('1'));
-    assert.equal(await bal(p[1]), E('1'));
-  },
-  async 'RPS: quitting does not save a loser'() {
-    const p = [signers[1], signers[2]];
-    const id = await newGame(p);
-    await playRound(id, p, [ROCK, null]);
-    assert.equal(await bal(p[0]), E('2'));
-  },
-  async 'RPS: copied commit and changed move are rejected'() {
-    const [a, b] = [signers[1], signers[2]];
-    const id = await newGame([a, b]);
-    const s = salt(), h = await rps.hashMove(id, 1, a.address, ROCK, s);
-    await send(rps.connect(a).commit(id, h));
-    await send(rps.connect(b).commit(id, h));                    // copy
-    await fails(() => rps.connect(b).reveal(id, ROCK, s), 'copy');
-    await fails(() => rps.connect(a).reveal(id, PAPER, s), 'changed move');
-    await fails(() => rps.connect(signers[5]).commit(id, h), 'outsider');
-  },
-  async 'Core: unfunded trade refunds; outsiders cannot settle'() {
-    const [a, b] = [signers[1], signers[2]];
-    const id = eventId(await send(rps.create([a.address, b.address], E('1'), 60, 1)), rps, 'Created');
-    await send(core.connect(a).fund(id, { value: E('1') }));
-    await fails(() => core.cancel(id), 'too early');
-    await skip(86401);
-    await send(core.cancel(id));
-    assert.equal(await bal(a), E('1'));
-    const id2 = await newGame([a, b]);
-    await fails(() => core.settle(id2, [E('2'), 0n]), 'not module');
-  },
-  async 'Core: refund needs everyone to agree'() {
-    const [a, b] = [signers[1], signers[2]];
-    const id = await newGame([a, b]);
-    await send(core.connect(a).agree(id, [E('1'), E('1')]));
-    assert.equal(await bal(a), 0n);
-    await send(core.connect(b).agree(id, [E('1'), E('1')]));
-    assert.equal(await bal(a), E('1'));
-  },
-  async 'Delivery: code releases payment after objection window'() {
-    const { id, code, buyer, seller, rider } = await order();
-    await fails(() => delivery.connect(rider).deliver(id, salt()), 'wrong code');
-    await send(delivery.connect(rider).deliver(id, code));
-    await fails(() => delivery.finalize(id), 'window still open');
-    await skip(601);
-    await send(delivery.finalize(id));
-    assert.equal(await bal(buyer), 0n);
-    assert.equal(await bal(seller), E('3'));
-    assert.equal(await bal(rider), E('2.2'));
-  },
-  async 'Delivery: rider vanishes, buyer and seller are covered'() {
-    const { id, buyer, seller, rider } = await order();
-    await skip(601);
-    await send(delivery.claimLate(id));
-    assert.equal(await bal(buyer), E('2.2'));
-    assert.equal(await bal(seller), E('3'));
-    assert.equal(await bal(rider), 0n);
-  },
-  async 'Dispute: wrong goods proven, lazy and wrong jurors pay'() {
-    for (const j of jurorSigners()) await send(jury.connect(j).register({ value: E('0.1') }));
-    const { id, code, buyer, seller, rider } = await order();
-    await send(delivery.connect(rider).deliver(id, code));
-    const caseId = await openAndSeat(id, buyer, seller);
-    const j = await seat(caseId);
-    await vote(caseId, j, [1, 1, 2]);
-    await send(delivery.resolve(id));
-    assert.equal(await bal(buyer), E('3'));
-    assert.equal(await bal(seller), 0n);
-    assert.equal(await bal(rider), E('2.2'), 'rider not in the fight');
-    assert.equal(await jury.balances(buyer.address), E('0.3'), 'winner deposit back');
-    assert.equal(await jury.balances(j[0].address), E('0.175'));
-    assert.equal(await jury.balances(j[2].address), E('0.05'), 'wrong vote loses half');
-  },
-  async 'Dispute: silent jury is slashed and replaced'() {
-    const { id, buyer, seller, rider } = await order();
-    const caseId = await openAndSeat(id, rider, buyer);
-    const first = await seat(caseId);
-    await vote(caseId, first, [null, null, null]);
-    for (const x of first) assert.equal(await jury.registered(x.address), false);
-    assert.equal((await jury.info(caseId)).attempt, 1n);
-    for (const x of jurorSigners()) if (!(await jury.registered(x.address))) await send(jury.connect(x).register({ value: E('0.1') }));
-    await vote(caseId, await seat(caseId), [2, 2, 2]);
-    await send(delivery.resolve(id));
-    assert.equal(await bal(buyer), E('2.2'));
-    assert.equal(await bal(seller), E('3'));
-    assert.equal(await bal(rider), 0n);
-  },
-  async 'Dispute: no answer means the claim stands'() {
-    const { id, rider, seller } = await order();
-    await send(delivery.connect(rider).dispute(id, { value: E('0.3') }));
-    const caseId = (await delivery.order(id)).caseId;
-    await skip(3601);
-    await send(jury.defaultRuling(caseId));
-    await send(delivery.resolve(id));
-    assert.equal(await bal(rider), E('2.2'));
-    assert.equal(await bal(seller), E('3'));
-  },
-  async 'Accounting: contracts hold exactly what they owe'() {
-    const p = signers.slice(1, 4);
-    const id = await newGame(p, 1);
-    await playRound(id, p, [ROCK, PAPER, SCISSORS]);   // 3 ether, 3 survivors
-    let owed = 0n;
-    for (const s of signers) owed += await bal(s);
-    assert.equal(await provider.getBalance(core.target), owed);
-    for (const x of jurorSigners()) if (await jury.registered(x.address)) await send(jury.connect(x).leave());
-    let juryOwed = 0n;
-    for (const s of signers) juryOwed += await jury.balances(s.address);
-    assert.equal(await provider.getBalance(jury.target), juryOwed);
-  },
-};
-
-(async () => {
-  let failed = 0;
-  for (const [name, fn] of Object.entries(tests)) {
-    // fresh chain per test, except the accounting check which audits the jury tests before it
-    if (!name.startsWith('Dispute: silent') && !name.startsWith('Dispute: no answer') && !name.startsWith('Accounting')) await setup();
-    try { await fn(); console.log('PASS', name); }
-    catch (e) { failed++; console.log('FAIL', name, '\n  ', e.shortMessage || e.message); }
-  }
-  console.log(`${Object.keys(tests).length - failed}/${Object.keys(tests).length} passed`);
-  process.exit(failed ? 1 : 0);
-})();
-```
+| File | Purpose |
+|---|---|
+| `scripts/deploy.js` | Deploys the contracts and records their addresses in `deployments/` |
+| `scripts/play.js` | The command line game: `new`, `join`, `start`, `commit`, `reveal`, `resolve`, `status`, `withdraw` |
+| `scripts/sync-docs.js` | Keeps this appendix equal to the code (`npm run docs`) |
+| `lib/chain.js`, `lib/secrets.js` | Connection, test-network check, secret storage |
+| `test/` | `mvp` basics, `flaws` fixed bugs, `queue` jury line, `offers` agreements, `attacks`, `fuzz` randomised, `cli` whole games |
+| `contracts/mocks/Puppet.sol` | Attacker contract used only by the tests |

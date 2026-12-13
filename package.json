@@ -6,7 +6,11 @@
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
-    "test:fuzz": "FUZZ_RUNS=4 FUZZ_STEPS=200 hardhat test test/fuzz.test.js"
+    "test:fuzz": "FUZZ_RUNS=4 FUZZ_STEPS=200 hardhat test test/fuzz.test.js",
+    "chain": "hardhat node",
+    "deploy": "node scripts/deploy.js",
+    "play": "node scripts/play.js",
+    "docs": "node scripts/sync-docs.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",

@@ -1,0 +1,130 @@
+// Plays real games through scripts/deploy.js and scripts/play.js, each command in its own process.
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { expect } from "chai";
+import { network } from "hardhat";
+import { ethers } from "ethers";
+import { ROOT } from "../lib/chain.js";
+
+const P1 = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+const P2 = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+
+describe("Command line game", function () {
+  this.timeout(120_000);
+  let server, url, state, rpc;
+
+  const run = (script, args, env = {}) => new Promise((resolve) => {
+    const clean = { PATH: process.env.PATH, HOME: process.env.HOME, RPC_URL: url, STATE_DIR: state, ...env };
+    execFile(process.execPath, [path.join(ROOT, "scripts", script), ...args], { env: clean }, (error, stdout, stderr) =>
+      resolve({ ok: !error, text: stdout + stderr }));
+  });
+  const ok = async (player, command) => {
+    const { ok: success, text } = await run("play.js", command.split(" "), { PLAYER: String(player) });
+    expect(success, `${command}: ${text}`).to.equal(true);
+    return text;
+  };
+  const refused = async (player, command, why) => {
+    const { ok: success, text } = await run("play.js", command.split(" "), { PLAYER: String(player) });
+    expect(success, command).to.equal(false);
+    expect(text).to.include(why);
+    expect(text).not.to.match(/\bat .*\.js:\d+/); // no stack traces
+  };
+  const skip = async (seconds) => { await rpc.send("evm_increaseTime", [seconds]); await rpc.send("evm_mine", []); };
+  const newGame = async (options = "") => {
+    const id = /Created game (\d+)/.exec(await ok(1, `new ${P2}${options}`))[1];
+    for (const p of [1, 2]) await ok(p, `join ${id}`);
+    await ok(2, `start ${id}`);
+    return id;
+  };
+
+  before(async () => {
+    state = fs.mkdtempSync(path.join(os.tmpdir(), "otp-"));
+    server = await network.createServer();
+    const { address, port } = await server.listen();
+    url = `http://${address}:${port}`;
+    rpc = new ethers.JsonRpcProvider(url);
+    const { ok: success, text } = await run("deploy.js", []);
+    expect(success, text).to.equal(true);
+  });
+  after(async () => {
+    rpc?.destroy();
+    await server?.close();
+    fs.rmSync(state, { recursive: true, force: true });
+  });
+
+  it("two players: a draw, a replay, a winner and a withdrawal", async () => {
+    const id = await newGame();
+    await ok(1, `commit ${id} rock`);
+    await refused(1, `commit ${id} paper`, "already locked in");
+    await refused(1, `reveal ${id}`, "has not locked in a move yet");
+    expect(await ok(2, `status ${id}`)).to.include("move locked in").and.not.include("rock:"); // the move stays hidden
+    await ok(2, `commit ${id} rock`);
+    await ok(1, `reveal ${id}`);
+    await refused(2, `resolve ${id}`, "has not revealed yet");
+    await ok(2, `reveal ${id}`);
+    expect(await ok(1, `resolve ${id}`)).to.include("Round 2 has begun");
+    await ok(1, `commit ${id} paper`);
+    await ok(2, `commit ${id} rock`);
+    for (const p of [1, 2]) await ok(p, `reveal ${id}`);
+    expect(await ok(1, `resolve ${id}`)).to.include("You won!");
+    expect(await ok(1, "withdraw")).to.include(`0.02 ETH sent to ${P1}`);
+    await refused(2, "withdraw", "nothing to withdraw");
+  });
+
+  it("a silent player loses after the time runs out", async () => {
+    const id = await newGame(" --window 30 --stake 0.5");
+    await ok(1, `commit ${id} scissors`);
+    await skip(31);
+    await ok(1, `reveal ${id}`);
+    await skip(31);
+    expect(await ok(1, `status ${id}`)).to.include(`Next: resolve ${id}`);
+    expect(await ok(1, `resolve ${id}`)).to.include("You won!");
+    expect(await ok(1, "withdraw")).to.include("1.0 ETH");
+  });
+
+  it("the secret file is private, and losing it is explained", async () => {
+    const id = await newGame();
+    await ok(1, `commit ${id} rock`);
+    await ok(2, `commit ${id} rock`);
+    const folder = path.join(state, ".secrets");
+    const file = path.join(folder, fs.readdirSync(folder).find((f) => f.includes(P1.toLowerCase())));
+    expect(fs.statSync(file).mode & 0o777).to.equal(0o600);
+    fs.renameSync(file, `${file}.lost`);
+    await refused(1, `reveal ${id}`, "another computer");
+    fs.renameSync(`${file}.lost`, file);
+    await ok(1, `reveal ${id}`);
+  });
+
+  it("works with PRIVATE_KEY, and never prints a bad one", async () => {
+    const wallet = ethers.Wallet.createRandom();
+    await rpc.send("hardhat_setBalance", [wallet.address, "0xde0b6b3a7640000"]);
+    const good = await run("play.js", ["new", P2], { PRIVATE_KEY: wallet.privateKey });
+    expect(good.ok, good.text).to.equal(true);
+    const tooMuch = await run("play.js", ["new", P2, "--stake", "5"], { PRIVATE_KEY: wallet.privateKey });
+    const id = /Created game (\d+)/.exec(tooMuch.text)[1];
+    const broke = await run("play.js", ["join", id], { PRIVATE_KEY: wallet.privateKey });
+    expect(broke.ok).to.equal(false);
+    expect(broke.text).to.include("enough test ETH");
+    const bad = await run("play.js", ["status"], { PRIVATE_KEY: "0xnot-a-key" });
+    expect(bad.ok).to.equal(false);
+    expect(bad.text).to.include("not a valid key").and.not.include("not-a-key");
+  });
+
+  it("refuses to run on a mainnet, and says so when no chain answers", async () => {
+    const mainnet = await network.createServer({ override: { chainId: 8453 } });
+    const { address, port } = await mainnet.listen();
+    try {
+      for (const script of ["play.js", "deploy.js"]) {
+        const { ok: success, text } = await run(script, ["status"], { PLAYER: "1", RPC_URL: `http://${address}:${port}` });
+        expect(success).to.equal(false);
+        expect(text).to.include("Chain 8453 is not a supported test network");
+      }
+    } finally {
+      await mainnet.close();
+    }
+    const { text } = await run("play.js", ["status"], { PLAYER: "1", RPC_URL: "http://127.0.0.1:1" });
+    expect(text).to.include("No chain answers");
+  });
+});
