@@ -104,10 +104,16 @@ describe("Attack: copied and replayed commits", () => {
     await w.jury.connect(j0).revealVote(caseId, 1, s);
     await skip(JURY_WINDOW + 1);
     await w.jury.tally(caseId); // 1 vote: no majority
-    for (const j of w.jurors) // leave exactly 3 jurors, including j0
-      if (j !== j0 && (await w.jury.registered(j.address)) && (await w.jury.freeJurors(rider.address, buyer.address, c.address)) > 3n)
-        await w.jury.connect(j).leave();
-    expect(await w.seat(caseId)).to.include(j0);
+    // Exactly 3 neutral jurors are left, including j0. The case's own people fill the pool up to 6.
+    const neutral = [j0];
+    for (const j of w.jurors) if (j !== j0 && (await w.jury.registered(j.address))) {
+      if (neutral.length < 3) neutral.push(j); else await w.jury.connect(j).leave();
+    }
+    for (const p of [buyer, rider, (await w.delivery.order(id)).seller]) {
+      const who = p.address ? p : w.signers.find((x) => x.address === p);
+      await w.jury.connect(who).register({ value: STAKE });
+    }
+    expect(await w.seat(caseId)).to.have.members(neutral);
     await w.jury.connect(j0).commitVote(caseId, h);
     await skip(JURY_WINDOW + 1);
     await expect(w.jury.connect(j0).revealVote(caseId, 1, s)).to.be.revertedWith("hash mismatch");
@@ -196,6 +202,7 @@ describe("Attack: a juror who is a party", () => {
       await expect(w.jury.connect(j).leave()).to.be.revertedWith("not free");
       await expect(w.jury.connect(j).register({ value: STAKE })).to.be.revertedWith("already");
     }
+    for (const s of w.signers.slice(17, 19)) await w.jury.connect(s).register({ value: STAKE }); // 6 free again
     const o2 = await w.pickedUpOrder();
     const second = await w.seat(await w.openAndAnswer(o2.id, o2.rider, o2.buyer));
     expect(second.filter((j) => seated.includes(j))).to.have.length(0);
@@ -273,8 +280,8 @@ describe("Attack: draining or locking money", () => {
     const o = await w.pickedUpOrder();
     const caseId = await w.openAndAnswer(o.id, o.rider, o.buyer);
     for (const j of w.jurors) await w.jury.connect(j).leave();
-    await expect(w.push()).to.be.revertedWith("nothing to draw");
-    for (const j of w.jurors.slice(0, 3)) await w.jury.connect(j).register({ value: STAKE });
+    await expect(w.push()).to.be.revertedWith("needs 6 free jurors");
+    for (const j of w.jurors.slice(0, 6)) await w.jury.connect(j).register({ value: STAKE });
     expect(await w.seat(caseId)).to.have.length(3);
   });
 

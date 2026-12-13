@@ -69,6 +69,7 @@ contract Delivery {
     function handOver(uint256 id) external {
         Order storage o = orders[id];
         require(msg.sender == o.seller && o.stage == Stage.Ordered, "seller only");
+        require(core.isActive(id), "not funded"); // once everyone has paid, the order can no longer be cancelled
         o.sellerReady = true;
         core.clearOffers(id);
     }

@@ -11,7 +11,10 @@ const BOND = E("1");
 const TWO_PERCENT = E("0.04");
 const [VOID, PROVEN] = [0n, 1n];
 const [AWAITING_DRAW, VOTING, DONE] = [2n, 3n, 4n];
-const WEEK_OF_JURIES = ((7 * 24) / 2) * 2; // 7 jurors make 2 juries at a time, 2 hours each
+// A jury is only drawn while 6 jurors are free, and each takes 2 hours
+const juriesAtOnce = (jurors) => Math.floor((jurors - 3) / 3);
+const weekOfJuries = (jurors) => ((7 * 24) / 2) * juriesAtOnce(jurors);
+const WEEK_OF_JURIES = weekOfJuries(7);
 const eth = ethers.formatEther;
 
 describe("Flooding the jury line", function () {
@@ -112,7 +115,7 @@ describe("Flooding the jury line", function () {
     return { orders, rounds, lost: paid - back, rulings: await Promise.all(real.map(async (id) => (await w.jury.info(id)).ruling)) };
   };
 
-  it("168 fakes at the minimum deposit no longer delay a 2 ETH sale at all", async () => {
+  it("a week of fakes at the minimum deposit no longer delay a 2 ETH sale at all", async () => {
     const { orders: [o], rounds, rulings } = await attack({ fakes: WEEK_OF_JURIES, deposit: MIN });
     expect(rulings).to.deep.equal([PROVEN]);
     expect(rounds).to.equal(1);
@@ -183,28 +186,59 @@ describe("Flooding the jury line", function () {
     expect(await w.jury.balances(x.address)).to.equal(300n * (TWO_PERCENT + 1n)); // same as giveUp: deposits back
   });
 
-  it("KNOWN GAP: with few jurors, ruling one out of hundreds of fake cases stops the court for free", async () => {
-    // Not fixed: every fix changes how many juries can sit, so what a flood costs. 3 jurors in all.
-    // A fake that rules out one of them never gets 3 others, so it is never served and its deposits come back.
-    for (const j of w.jurors.slice(3)) await w.jury.connect(j).leave();
+  it("hundreds of fakes that rule out free jurors can no longer make a draw too dear: they are judged like any other", async () => {
     const o = await w.deliveredOrder({ window: DAY });
+    const first = await fake(TWO_PERCENT + 1n);
+    await w.seat(first); // 4 jurors left, so each fake below leaves fewer than 3 others
     const caseId = await w.openAndAnswer(o.id, o.buyer, o.seller);
-    const ids = [];
     for (let i = 0; i < 350; i++) {
-      await w.jury.connect(x).open(x.address, y.address, w.jurors[0].address, { value: TWO_PERCENT + 1n });
-      ids.push((await w.jury.nextId()) - 1n);
-      await w.jury.connect(y).respond(ids.at(-1), { value: TWO_PERCENT + 1n });
+      const id = await w.jury.nextId();
+      await w.jury.connect(x).open(w.jurors[0].address, y.address, w.jurors[1].address, { value: TWO_PERCENT + 1n });
+      await w.jury.connect(y).respond(id, { value: TWO_PERCENT + 1n });
     }
-    await expect(w.push(o.buyer)).to.be.rejectedWith("ran out of gas");
-    await skip(8 * DAY);
+    await expect(w.push(o.buyer)).to.be.revertedWith("needs 6 free jurors");
+    await w.vote(first, await w.seatedOn(first), [2, 2, 2]);
+    const gas = (await (await w.push(o.buyer)).wait()).gasUsed;
+    const called = await w.jury.called();
+    expect(called).to.be.greaterThan(caseId);
+    await expect(w.jury.connect(y).drop(called)).to.be.revertedWith("too late"); // so its deposit is at risk
+    console.log(`      calling a case with 350 of them in line: ${gas} gas`);
+    expect(gas).to.be.lessThan(300_000n);
+  });
+
+  for (const jurorCount of [7, 12, 20])
+    it(`what a flood costs with ${jurorCount} jurors`, async () => {
+      w = await deployWith({ stake: STAKE, deposit: MIN, jurorCount });
+      const fakes = weekOfJuries(jurorCount);
+      const { lost, rounds, rulings: [ruling] } = await attack({ fakes, deposit: TWO_PERCENT + 1n });
+      console.log(`      ${jurorCount} jurors: ${fakes} fakes in ${rounds} rounds, lost ${eth(lost)} ETH = ${(Number(eth(lost)) / 2).toFixed(2)} x the price; the real case was ${ruling === VOID ? "void" : "judged"}`);
+      expect(ruling).to.equal(VOID);
+      expect(lost).to.be.greaterThan(BigInt(fakes) * TWO_PERCENT - 1n);
+    });
+
+  it("with 7 jurors, 10% fewer fakes are not enough", async () => {
+    const { rulings } = await attack({ fakes: Math.floor(WEEK_OF_JURIES * 0.9), deposit: TWO_PERCENT + 1n });
+    expect(rulings).to.deep.equal([PROVEN]);
+  });
+
+  it("KNOWN GAP, NEW: with 7 jurors, two juries that disagree close the court", async () => {
+    // Each juror in the minority loses the place. Two unclear fakes are enough to go below 6 jurors.
+    const o = await w.deliveredOrder({ window: DAY });
+    const caseId = await w.openDispute(o.id, o.buyer);
+    for (let i = 0; i < 2; i++) {
+      const id = await fake(TWO_PERCENT + 1n);
+      await w.vote(id, await w.seat(id), [2, 2, 1]);
+    }
+    await w.answer(caseId, o.seller);
+    await expect(w.push(o.buyer)).to.be.revertedWith("needs 6 free jurors");
+    await skip(8 * DAY); // nobody registered again
     await w.jury.giveUp(caseId);
     await w.delivery.resolve(o.id);
     await w.expectBalances([[o.buyer, 0n], [o.seller, PRICE + BOND]]);
-    for (const id of ids) await w.jury.giveUp(id);
-    const back = (await w.jury.balances(x.address)) + (await w.jury.balances(y.address));
-    const paid = BigInt(2 * ids.length) * (TWO_PERCENT + 1n);
-    console.log(`      locked ${eth(paid)} ETH for a week, lost ${eth(paid - back)} ETH`);
-    expect(back).to.equal(paid);
+    const back = (await w.jury.balances(x.address)) + (await w.jury.balances(y.address)) - 0n;
+    const lost = 4n * (TWO_PERCENT + 1n) - back;
+    console.log(`      lost ${eth(lost)} ETH to keep ${eth(PRICE + BOND)} ETH`);
+    expect(lost).to.be.lessThan(PRICE);
   });
 
   it("KNOWN GAP: a fake worth 1 wei more, opened later, still goes ahead of a waiting case", async () => {

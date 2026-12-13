@@ -10,6 +10,7 @@ const HELP = `Rock paper scissors. Test money only.
 
   new <opponent address> [--stake 0.01] [--window 600] [--rounds 3]   create a game
   join <game>                     pay your stake
+  cancel <game>                   take your stake back if not everyone has paid
   start <game>                    begin once everyone has paid
   commit <game> <rock|paper|scissors>   lock in a hidden move
   reveal <game>                   show your move
@@ -23,6 +24,7 @@ Usage: node scripts/play.js <command>     Local game, first: export PLAYER=1    
 const REASONS = {
   "not funding": "This game is not taking payments: it already started, closed, or the 24 hours to pay are over.",
   "already funded": "You already paid for this game.",
+  "cannot cancel": "You cannot cancel this game. Either everyone has paid, or you have not paid, or the game is closed. On the testnet-v1 contracts you must also wait until the 24 hours to pay are over.",
   "cannot start": "The game cannot start: someone has not paid yet, or it already started.",
   "not commit phase": "It is not time to commit: the game has not started, is over, or the commit time ran out.",
   "already committed": "You already locked in a move this round.",
@@ -93,6 +95,12 @@ class Player {
     console.log(`You paid ${eth(trade.amounts[seat])} into game ${id}.`);
     const ready = await this.core.isActive(id);
     console.log(ready ? `Everyone has paid. Anyone can now run: start ${id}` : "Waiting for the other player to join.");
+  }
+
+  async cancel([game]) {
+    const { id } = await this.load(game);
+    await this.send(this.core.cancel, id);
+    console.log(`Game ${id} is cancelled. Everyone who paid can take the stake back with: withdraw`);
   }
 
   async start([game]) {
@@ -186,6 +194,8 @@ class Player {
         if (me?.alive && me.committed && !me.move) next = `reveal ${id}`;
       }
     }
+    // Asks the contract, because testnet-v1 only allows this after the 24 hours to pay
+    const refundable = trade.state === FUNDING && trade.pot > 0n && await this.core.cancel.staticCall(id).then(() => true, () => false);
     console.log(`Game ${id}: ${eth(trade.amounts[0])} each, pot ${eth(trade.pot)}`);
     console.log(`Round ${g.round} of at most ${g.maxRounds}: ${phase}`);
     for (const r of rows) {
@@ -199,6 +209,7 @@ class Player {
     }
     const owed = await this.core.balances(this.address);
     if (!next && owed > 0n) next = "withdraw";
+    if (refundable) console.log(`To stop and give the stakes back: cancel ${id}`);
     console.log(next ? `Next: ${next}` : g.done || trade.state !== ACTIVE ? "Nothing for you to do." : "Waiting for the other player.");
   }
 
@@ -209,7 +220,7 @@ class Player {
   }
 }
 
-const COMMANDS = ["new", "join", "start", "commit", "reveal", "resolve", "status", "withdraw"];
+const COMMANDS = ["new", "join", "cancel", "start", "commit", "reveal", "resolve", "status", "withdraw"];
 
 async function main() {
   let parsed;

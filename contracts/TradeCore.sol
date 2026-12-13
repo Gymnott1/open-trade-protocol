@@ -34,6 +34,8 @@ contract TradeCore {
     event Offered(uint256 indexed id, address indexed party, uint256[] shares, uint64 validUntil);
     event Held(uint256 indexed id);
     event Closed(uint256 indexed id, uint256[] shares);
+    event Cancelled(uint256 indexed id, address by);     // everyone who paid is refunded
+    event Withdrawn(address indexed who, uint256 amount);
 
     function open(address[] calldata parties, uint256[] calldata amounts, uint64 fundBy, uint64 expiry)
         external returns (uint256 id)
@@ -62,11 +64,13 @@ contract TradeCore {
         t.state = State.Active;
     }
 
-    /// Someone never paid: give everyone else their money back.
+    /// Not everyone has paid: give the others their money back. Someone who paid may do this at any
+    /// time, anyone may after the deadline. Once the last party has paid it is no longer possible.
     function cancel(uint256 id) external {
         Trade storage t = trades[id];
-        require(t.state == State.Funding && block.timestamp > t.fundBy, "cannot cancel");
+        require(t.state == State.Funding && (funded[id][msg.sender] || block.timestamp > t.fundBy), "cannot cancel");
         t.state = State.Closed;
+        emit Cancelled(id, msg.sender);
         for (uint256 i; i < t.parties.length; i++)
             if (funded[id][t.parties[i]]) balances[t.parties[i]] += t.amounts[i];
     }
@@ -120,6 +124,7 @@ contract TradeCore {
         uint256 amount = balances[msg.sender];
         require(amount > 0, "nothing");
         balances[msg.sender] = 0;
+        emit Withdrawn(msg.sender, amount);
         (bool ok, ) = msg.sender.call{value: amount}("");
         require(ok, "send failed");
     }

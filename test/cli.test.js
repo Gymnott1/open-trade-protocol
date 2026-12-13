@@ -73,6 +73,19 @@ describe("Command line game", function () {
     await refused(2, "withdraw", "nothing to withdraw");
   });
 
+  it("a player whose opponent never pays can take the stake back", async () => {
+    const id = /Created game (\d+)/.exec(await ok(1, `new ${P2} --stake 0.3`))[1];
+    await refused(1, `cancel ${id}`, "cannot cancel");
+    await ok(1, `join ${id}`);
+    expect(await ok(1, `status ${id}`)).to.include(`cancel ${id}`);
+    await refused(2, `cancel ${id}`, "cannot cancel"); // has not paid
+    expect(await ok(1, `cancel ${id}`)).to.include("cancelled").and.include("withdraw");
+    await refused(2, `join ${id}`, "not taking payments");
+    expect(await ok(1, "withdraw")).to.include("0.3 ETH");
+    const started = await newGame();
+    await refused(1, `cancel ${started}`, "cannot cancel");
+  });
+
   it("a silent player loses after the time runs out", async () => {
     const id = await newGame(" --window 30 --stake 0.5");
     await ok(1, `commit ${id} scissors`);

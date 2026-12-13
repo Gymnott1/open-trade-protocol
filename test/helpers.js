@@ -29,13 +29,19 @@ export async function eventId(txPromise, contract, name) {
 /** Fresh contracts plus seven registered jurors. Use through `loadFixture`. */
 export const deployAll = () => deployWith({});
 
-export async function deployWith({ juryWindow = JURY_WINDOW, answerWindow = ANSWER_WINDOW, stake = STAKE, deposit = DEPOSIT }) {
+export async function deployWith({ juryWindow = JURY_WINDOW, answerWindow = ANSWER_WINDOW, stake = STAKE, deposit = DEPOSIT, jurorCount = 7 }) {
   const signers = await ethers.getSigners();
   const core = await ethers.deployContract("TradeCore");
   const rps = await ethers.deployContract("RockPaperScissors", [core.target]);
   const jury = await ethers.deployContract("Jury", [stake, deposit, juryWindow, answerWindow]);
   const delivery = await ethers.deployContract("Delivery", [core.target, jury.target, RIDER_WAIT]);
   const jurors = signers.slice(10, 17);
+  while (jurors.length < jurorCount) { // Hardhat has only 20 accounts
+    const wallet = ethers.Wallet.createRandom().connect(ethers.provider);
+    await signers[0].sendTransaction({ to: wallet.address, value: E("1") });
+    jurors.push(wallet);
+    signers.push(wallet);
+  }
   for (const j of jurors) await jury.connect(j).register({ value: stake });
   return new World({ signers, core, rps, jury, delivery, jurors, deposit });
 }
@@ -152,6 +158,11 @@ export class World {
   /** One push of the line by anyone: calls the next case, or draws the jury of the case already called. */
   async push(who = this.signers[0]) {
     return this.jury.connect(who).draw();
+  }
+
+  /** Jurors who lost their place in a failed or split jury pay a new stake and come back. */
+  async refill(stake = STAKE) {
+    for (const j of this.jurors) if (!(await this.jury.registered(j.address))) await this.jury.connect(j).register({ value: stake });
   }
 
   async seatedOn(caseId) {

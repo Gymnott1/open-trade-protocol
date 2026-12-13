@@ -2,7 +2,7 @@
 
 Status on 13 December 2026: the contracts are written in Solidity 0.8.26 and their tests pass on a local chain, including attack tests and randomised money checks. The contracts are on the Base Sepolia test network, where a full two-player game has been played from the command line. Nothing is audited. Use test money only.
 
-The contracts at these addresses are the version with git tag `testnet-v1`. The code in this document is newer: it has the larger dispute deposits and new waiting line of section 4.3, which have only run on a local chain.
+The contracts at these addresses are the version with git tag `testnet-v1`. The code in this document is newer: it has the early `cancel`, the `Cancelled` and `Withdrawn` events, and the dispute deposits and waiting line of section 4.3. These have only run on a local chain.
 
 | Contract | Address on Base Sepolia |
 |---|---|
@@ -92,7 +92,8 @@ sequenceDiagram
 | Player does not commit or reveal | Knocked out, stake stays in the pot |
 | Nobody reveals | Split between those still in |
 | Max rounds reached | Survivors split the pot |
-| Someone never funds | Everyone who paid is refunded |
+| Someone never funds | A player who paid can cancel at any time before the last payment, anyone can after 24 hours. Everyone who paid is refunded |
+| One cancels while the last player pays | Whichever is in the chain first counts: either the payment is refused, or the game is on |
 
 **Three or more players: test money only.** Friends can gang up on one honest player. If that player reveals first, a friend can hide a losing move so the other friend wins, which cuts the honest player's chance from 33% to 17% with three players. The contract does not block this yet. Future work: play in pairs, knockout style, with a random bye.
 
@@ -109,6 +110,7 @@ sequenceDiagram
 
 | Problem | Result |
 |---|---|
+| Not everyone has paid | Anyone who paid can cancel; handover is refused until all three have paid |
 | No pickup in time | Everyone refunded |
 | Rider vanishes with goods | Buyer refunded, seller gets the rider bond |
 | Buyer says wrong goods | Buyer against seller; rider is still paid |
@@ -158,7 +160,7 @@ The claimant must prove the claim. Jurors answer "proven" or "not proven".
 - Anyone may move the line with `draw`, and nobody chooses the case. The first call takes the next case out of the line and fixes its random seed. The second call, 6 or more blocks later, draws the jury.
 - A called case can no longer be dropped, and no juror can leave until its jury is drawn. This stops people from holding a place with deposits they then take back.
 - A case waits at most 7 days, then it is void. After a failed jury it returns to its own place, with whatever is left of its 7 days or 3 voting windows, whichever is longer.
-- Dropped and finished cases leave the line at once. `draw` closes overdue cases it finds at the front. A case is passed over while its own people leave it with fewer than 3 possible jurors.
+- Dropped and finished cases leave the line at once. `draw` closes overdue cases it finds at the front. A draw needs at least 6 free jurors: 3 to sit, and 3 who may be people of the case. With fewer, the line waits.
 - Jurors who became free after the seed was fixed cannot sit with that seed.
 
 **Void delivery disputes**
@@ -204,19 +206,26 @@ A new trade type is a new rulebook contract that calls `open` and `settle` on Tr
 3. **No appeals.** One small jury decides.
 4. **No-pickup blame is not decided.** Everyone is refunded, so a seller who never ships does not yet lose the bond. A seller should not let go of the goods until the rider's `pickUp` is on chain.
 5. **Agreement during a dispute** settles the trade money but leaves the jury case running. Votes revealed inside the jury do not cancel offers, so use short offer deadlines during a dispute.
-6. **Flooding the line.** Fake cases with larger deposits can still push a dispute back until it is void after 7 days. With 7 slow jurors this takes 168 fakes and costs 3.36 times the price, so it loses money against one sale with a bond up to about twice the price. It still pays in these cases (`test/flood.test.js`):
-   - One flood covers every dispute with the same or a smaller deposit, so cheating several buyers at once pays: from 3 sales with a bond of half the price, or 4 without. One 2 ETH sale split into 10 parts can be flooded for 0.672 ETH. Sales up to 0.15 ETH all share the minimum, so one flood of 0.504 ETH covers them all.
-   - With fewer jurors a flood is cheaper: half as much for 3 to 5 jurors. With more jurors it is dearer: 840 fakes for 30 jurors.
-   - An attacker who owns jurors pays less: about 3.1 ETH instead of 6.72 ETH with 3 of the 7.
-   - A few hundred cases that can never be seated make `draw` too dear to run while fewer than 6 jurors are free. With 3 jurors in all, this stops the court and costs only gas.
+6. **Flooding the line.** Fake cases with larger deposits can still push a dispute back until it is void after 7 days. Measured with jurors who use their full 2 hours, against one 2 ETH sale (`test/flood.test.js`):
+
+   | Jurors | Juries at once | Fakes needed | Cost | Times the price |
+   |---|---|---|---|---|
+   | 7 | 1 | 84 | 3.36 ETH | 1.68 |
+   | 12 | 3 | 252 | 10.08 ETH | 5.04 |
+   | 20 | 5 | 420 | 16.8 ETH | 8.4 |
+
+   A seller who cheats keeps the price and the bond, so with 7 jurors a flood pays whenever the bond is more than about 0.7 times the price. Other ways it still pays:
+   - One flood covers every dispute with the same or a smaller deposit, so cheating several buyers at once, or splitting one sale into parts, makes it cheaper per sale.
+   - An attacker who owns jurors pays less.
    - Small trades are served last. In a busy week they may become void without any attack.
-7. **Juror draw cost grows with the pool,** by about 5,300 gas per juror, and each juror takes one case at a time.
-8. **Friends can gang up in games of 3 or more.** See 4.1.
-9. **Games can be started while a friend is offline** once all have paid. Losing your secret means forfeiting.
-10. **Expiry** refunds everyone, after 30 days for games and 40 for deliveries. A winner who never calls `resolve` or `finalize` loses the win.
-11. **Void cases can hurt the honest side.** An honest rider pays the price if the buyer withholds the code and no jury decides.
-12. **A rulebook can block expiry** by holding a trade. Users must trust the rulebook they fund; `agree` still works.
-13. **No audit.** Treat all code as experimental.
+7. **The court can run out of jurors.** It needs 6 free ones, and a juror in the minority or silent loses the place until they register again. With 7 jurors, one absent jury or two split juries stop it. In the test, two unclear fakes for 0.08 ETH did this, and a 2 ETH dispute became void. Do not rely on disputes with fewer than about 20 active jurors.
+8. **Juror draw cost grows with the pool,** by about 5,300 gas per juror, and each juror takes one case at a time.
+9. **Friends can gang up in games of 3 or more.** See 4.1.
+10. **Games can be started while a friend is offline** once all have paid. Losing your secret means forfeiting.
+11. **Expiry** refunds everyone, after 30 days for games and 40 for deliveries. A winner who never calls `resolve` or `finalize` loses the win.
+12. **Void cases can hurt the honest side.** An honest rider pays the price if the buyer withholds the code and no jury decides.
+13. **A rulebook can block expiry** by holding a trade. Users must trust the rulebook they fund; `agree` still works.
+14. **No audit.** Treat all code as experimental.
 
 ## 8. Tools
 
@@ -286,6 +295,8 @@ contract TradeCore {
     event Offered(uint256 indexed id, address indexed party, uint256[] shares, uint64 validUntil);
     event Held(uint256 indexed id);
     event Closed(uint256 indexed id, uint256[] shares);
+    event Cancelled(uint256 indexed id, address by);     // everyone who paid is refunded
+    event Withdrawn(address indexed who, uint256 amount);
 
     function open(address[] calldata parties, uint256[] calldata amounts, uint64 fundBy, uint64 expiry)
         external returns (uint256 id)
@@ -314,11 +325,13 @@ contract TradeCore {
         t.state = State.Active;
     }
 
-    /// Someone never paid: give everyone else their money back.
+    /// Not everyone has paid: give the others their money back. Someone who paid may do this at any
+    /// time, anyone may after the deadline. Once the last party has paid it is no longer possible.
     function cancel(uint256 id) external {
         Trade storage t = trades[id];
-        require(t.state == State.Funding && block.timestamp > t.fundBy, "cannot cancel");
+        require(t.state == State.Funding && (funded[id][msg.sender] || block.timestamp > t.fundBy), "cannot cancel");
         t.state = State.Closed;
+        emit Cancelled(id, msg.sender);
         for (uint256 i; i < t.parties.length; i++)
             if (funded[id][t.parties[i]]) balances[t.parties[i]] += t.amounts[i];
     }
@@ -372,6 +385,7 @@ contract TradeCore {
         uint256 amount = balances[msg.sender];
         require(amount > 0, "nothing");
         balances[msg.sender] = 0;
+        emit Withdrawn(msg.sender, amount);
         (bool ok, ) = msg.sender.call{value: amount}("");
         require(ok, "send failed");
     }
@@ -592,6 +606,8 @@ contract Jury {
 
     uint64 public constant MAX_WAIT = 7 days; // a case waits at most this long for jurors, then it is void
 
+    uint256 public constant MIN_FREE = 6;     // 3 to sit, and 3 who may be people of the case
+
     uint256 public immutable stake;
     uint256 public immutable minDeposit;
     uint32 public immutable window;          // seconds for each voting phase
@@ -618,6 +634,7 @@ contract Jury {
     event Called(uint256 indexed id, uint256 seedBlock);   // again if the seed became too old
     event Drawn(uint256 indexed id, address[] jurors);
     event Ruled(uint256 indexed id, Ruling ruling);
+    event Withdrawn(address indexed who, uint256 amount);
 
     constructor(uint256 _stake, uint256 _deposit, uint32 _window, uint32 _answerWindow) {
         stake = _stake; minDeposit = _deposit; window = _window; answerWindow = _answerWindow;
@@ -696,29 +713,13 @@ contract Jury {
         emit Evidence(id, msg.sender, contentHash);
     }
 
-    /// The case that will be called next, or 0 if none can be. The largest deposit goes first, then the
-    /// dispute that was opened first, whenever it was answered. A case is passed over while it is overdue
-    /// or while its own people leave it fewer than 3 jurors (only possible with fewer than 6 free).
-    /// KNOWN GAP: a few hundred cases passed over like that make this too dear to run. See test/flood.
-    function nextCase() public view returns (uint256 id) {
-        uint256 size = line.length;
-        if (pool.length < 3 || size == 0) return 0;
-        id = _idAt(0);
-        if (_canSeat(id)) return id;
-
-        // Rare: walk the heap in order. `next` holds the places whose parent was passed over.
-        uint256[] memory next = new uint256[](size + 1);
-        uint256 n = 1;
-        while (n > 0) {
-            uint256 best;
-            for (uint256 i = 1; i < n; i++) if (line[next[i]] > line[next[best]]) best = i;
-            uint256 at = next[best];
-            id = _idAt(at);
-            if (_canSeat(id)) return id;
-            next[best] = next[--n];
-            for (uint256 child = 2 * at + 1; child <= 2 * at + 2 && child < size; child++) next[n++] = child;
-        }
-        return 0;
+    /// The case that will be called next: the largest deposit, then the dispute that was opened first,
+    /// whenever it was answered. 0 if none can be called now, because fewer than 6 jurors are free or
+    /// because draw() first has to close an overdue case.
+    function nextCase() external view returns (uint256) {
+        if (line.length == 0 || pool.length < MIN_FREE) return 0;
+        uint256 id = _idAt(0);
+        return block.timestamp > cases[id].deadline ? 0 : id;
     }
 
     /// Anyone may move the line. The first call takes the next case, whichever it is by then, and fixes
@@ -737,9 +738,10 @@ contract Jury {
                 if (closed++ == 20) return;
                 _giveUp(_idAt(0));
             }
-            id = nextCase();
-            if (id == 0 && closed > 0) return;
-            require(id != 0, "nothing to draw");
+            if (closed > 0 && (line.length == 0 || pool.length < MIN_FREE)) return;
+            require(line.length > 0, "nothing to draw");
+            require(pool.length >= MIN_FREE, "needs 6 free jurors");
+            id = _idAt(0);
             _leaveLine(id);
             called = id;
             _seed(id, cases[id]);
@@ -768,7 +770,8 @@ contract Jury {
                 (low[2], best[2]) = (score, j);
             }
         }
-        // At least 3 could sit when the case was called, and none of them can have left since.
+        // MIN_FREE jurors were free when the case was called and none can have left since. At most 3 are
+        // its own people, so 3 others are always found.
         uint256 waited = block.timestamp - c.queuedAt;
         c.waitLeft = waited < c.waitLeft ? c.waitLeft - uint64(waited) : 0;
         delete c.jurors;
@@ -863,19 +866,14 @@ contract Jury {
         uint256 amount = balances[msg.sender];
         require(amount > 0, "nothing");
         balances[msg.sender] = 0;
+        emit Withdrawn(msg.sender, amount);
         (bool ok, ) = msg.sender.call{value: amount}("");
         require(ok, "send failed");
     }
 
     function info(uint256 id) external view returns (Case memory) { return cases[id]; }
 
-    /// Jurors who could sit right now on a case between these people.
-    function freeJurors(address claimant, address respondent, address excluded) public view returns (uint256 n) {
-        n = pool.length;
-        if (slot[claimant] != 0) n--;
-        if (slot[respondent] != 0 && respondent != claimant) n--;
-        if (slot[excluded] != 0 && excluded != claimant && excluded != respondent) n--;
-    }
+    function freeJurors() external view returns (uint256) { return pool.length; }
 
     // ---- internal ----
     function _joinLine(uint256 id, Case storage c) private {
@@ -929,13 +927,6 @@ contract Jury {
 
     function _idOf(uint256 key) private pure returns (uint256) { return type(uint64).max - uint64(key); }
     function _idAt(uint256 at) private view returns (uint256) { return _idOf(line[at]); }
-
-    /// Still in time, and at least 3 free jurors who are not its own people.
-    function _canSeat(uint256 id) private view returns (bool) {
-        Case storage c = cases[id];
-        return block.timestamp <= c.deadline
-            && (pool.length >= 6 || freeJurors(c.claimant, c.respondent, c.excluded) >= 3);
-    }
 
     function _giveUp(uint256 id) private {
         _leaveLine(id);
@@ -1058,6 +1049,7 @@ contract Delivery {
     function handOver(uint256 id) external {
         Order storage o = orders[id];
         require(msg.sender == o.seller && o.stage == Stage.Ordered, "seller only");
+        require(core.isActive(id), "not funded"); // once everyone has paid, the order can no longer be cancelled
         o.sellerReady = true;
         core.clearOffers(id);
     }
@@ -1220,5 +1212,5 @@ These are part of the repository and not repeated here.
 | `PLAY.md` | How to play with a friend on Base Sepolia |
 | `scripts/sync-docs.js` | Keeps this appendix equal to the code (`npm run docs`) |
 | `lib/chain.js`, `lib/secrets.js` | Connection, test-network check, secret storage |
-| `test/` | `mvp` basics, `flaws` fixed bugs, `queue` jury line, `offers` agreements, `attacks`, `deposit` dispute deposits, `flood` fake cases, `fuzz` randomised, `cli` whole games |
+| `test/` | `mvp` basics, `flaws` fixed bugs, `queue` jury line, `offers` agreements, `attacks`, `cancel` early refunds and events, `deposit` dispute deposits, `flood` fake cases, `fuzz` randomised, `cli` whole games |
 | `contracts/mocks/Puppet.sol` | Attacker contract used only by the tests |

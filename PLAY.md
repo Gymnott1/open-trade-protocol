@@ -61,6 +61,7 @@ Player 2 sends their address to player 1. Then:
 
 Use the game number that `new` prints instead of 5. `node scripts/play.js status 5` shows whose turn it is and the next command.
 
+- **If your friend never pays:** run `node scripts/play.js cancel 5`, then `withdraw`. On the contracts that are on Base Sepolia now (`testnet-v1`) this works only after the 24 hours to pay are over. The next version lets a player who paid cancel at once. Once everyone has paid, nobody can cancel.
 - Each phase lasts 10 minutes. If you do not commit and reveal in time, you lose your stake. Only run `start` when both of you are ready.
 - If you see "No chain answers", your connection dropped and nothing was sent. Run the same command again.
 - Reveal from the same computer you committed from: the secret for your move is saved there, in `.secrets/`.

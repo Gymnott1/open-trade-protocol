@@ -78,6 +78,7 @@ class Fuzzer {
         agreeAll: async () => { if (focus || this.rand() < 0.15) for (const p of trade.players) await w.offer(p, trade.id, shares); else throw new Error("skipped"); },
         agreeTooMuch: async () => { for (const p of trade.players) await w.offer(p, trade.id, shares.map((s) => s + 1n)); },
         cancel: () => core.connect(anyone).cancel(trade.id),
+        cancelPaid: () => core.connect(payer).cancel(trade.id),
         expire: () => core.connect(anyone).expire(trade.id),
         settleByOutsider: () => core.connect(anyone).settle(trade.id, shares),
       });
@@ -153,7 +154,7 @@ class Fuzzer {
     const { state, fundBy } = await core.info(t.id);
     const now = BigInt(await networkHelpers.time.latest());
     if (state === FUNDING && now > fundBy) return ["cancel"];
-    if (state === FUNDING) return this.pick([...Array(9).fill(["fundAll"]), ["fund"], ["fund", `wait${DAY + 1}`, "cancel"]]);
+    if (state === FUNDING) return this.pick([...Array(9).fill(["fundAll"]), ["fund"], ["fund", `wait${DAY + 1}`, "cancel"], ["fund", "cancelPaid"]]);
     if (state === ACTIVE && this.rand() < 0.03) return [`wait${41 * DAY}`, "expire"];
     if (!t.code) {
       if (state === CLOSED) return [];
@@ -199,7 +200,7 @@ class Fuzzer {
     const open = [];
     for (const t of [...this.games, ...this.orders].slice(-12)) if ((await this.nextMoves(t)).length) open.push(t);
     if (open.length < 3) return this.perform(this.pick(["newGame", "newOrder", "newOrder"]));
-    if ((await this.jury.freeJurors(...Array(3).fill(ethers.ZeroAddress))) < 5n) await this.perform("register");
+    if ((await this.jury.freeJurors()) < 8n) await this.perform("register");
     if (!open.includes(this.current) || this.rand() < 0.2) this.current = this.pick(open); // mostly follow one trade
     const t = this.current;
     for (const name of await this.nextMoves(t)) await this.perform(name, t);
@@ -227,22 +228,21 @@ class Fuzzer {
   /** nextCase() must be the waiting case with the largest deposit, then the one opened first. */
   async checkLine(cases) {
     const now = BigInt(await networkHelpers.time.latest());
-    const free = await this.jury.freeJurors(...Array(3).fill(ethers.ZeroAddress));
+    const free = await this.jury.freeJurors();
     const first = await this.jury.nextCase();
     const called = await this.jury.called();
     // a called case must stay seatable: it is out of the line and nobody can leave before its draw
     if (called !== 0n) {
       const k = cases[Number(called) - 1];
       expect(k.status, "called").to.equal(AWAITING_DRAW);
-      expect(await this.jury.freeJurors(k.claimant, k.respondent, k.excluded), "called").to.be.greaterThanOrEqual(3n);
+      expect(free, "called").to.be.greaterThanOrEqual(6n);
     }
     const ready = [];
     for (const [i, k] of cases.entries())
-      if (k.status === AWAITING_DRAW && BigInt(i + 1) !== called && now <= k.deadline && free >= 3n && (await this.jury.freeJurors(k.claimant, k.respondent, k.excluded)) >= 3n)
-        ready.push({ id: BigInt(i + 1), deposit: k.deposit });
-    if (!ready.length) return expect(first, "line").to.equal(0n);
+      if (k.status === AWAITING_DRAW && BigInt(i + 1) !== called) ready.push({ id: BigInt(i + 1), deposit: k.deposit, late: now > k.deadline });
     ready.sort((x, y) => Number(y.deposit - x.deposit || x.id - y.id));
-    expect(first, "line").to.equal(ready[0].id);
+    const none = !ready.length || free < 6n || ready[0].late;
+    expect(first, "line").to.equal(none ? 0n : ready[0].id);
   }
 
   /** Time passes and people only use the public exits: every wei must come out. */
@@ -319,7 +319,7 @@ describe("Randomised jury line", function () {
       draw: async () => {
         const [before, next] = [await jury.called(), await jury.nextCase()];
         await jury.draw();
-        if (before === 0n) expect(await jury.called(), "called out of turn").to.equal(next);
+        if (before === 0n && next !== 0n) expect(await jury.called(), "called out of turn").to.equal(next);
       },
       dropAny: async () => { const id = await anyCase(); await jury.connect(x).drop(id); await jury.connect(y).drop(id); },
       giveUpAny: async () => jury.giveUp(await anyCase()),
