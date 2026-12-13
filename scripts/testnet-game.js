@@ -15,8 +15,14 @@ function run(who, script, ...args) {
   const env = { ...process.env, STATE_DIR: who === "player 1" ? STATE : SECOND };
   delete env.PLAYER;
   delete env.PRIVATE_KEY; // each player reads only their own .env
-  const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(ROOT, "scripts", script), ...args], { env, encoding: "utf8" });
-  process.stdout.write(stdout + stderr);
+  let status, stdout, stderr;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    ({ status, stdout, stderr } = spawnSync(process.execPath, [path.join(ROOT, "scripts", script), ...args], { env, encoding: "utf8" }));
+    process.stdout.write(stdout + stderr);
+    // Only this error means that nothing was sent, so only then is it safe to repeat the step.
+    if (status === 0 || !stderr.startsWith("No chain answers")) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+  }
   if (status !== 0) throw new UserError(`Stopped: ${who} could not run ${args[0] ?? script}.`);
   return stdout;
 }

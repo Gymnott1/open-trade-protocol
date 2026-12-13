@@ -4,6 +4,15 @@ Base Sepolia is a public test network. Its ETH is free and has no value. Never u
 
 You need [Node.js](https://nodejs.org) 22.13 or newer.
 
+The contracts everyone plays on, also recorded in `deployments/84532.json`:
+
+| Contract | Address on Base Sepolia |
+|---|---|
+| TradeCore | [`0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10`](https://base-sepolia.blockscout.com/address/0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10) |
+| RockPaperScissors | [`0x56B909901e9F3a8593E1a89A49814A97De96b705`](https://base-sepolia.blockscout.com/address/0x56B909901e9F3a8593E1a89A49814A97De96b705) |
+| Jury | [`0xE363b574002AD9f9EeD9f925F14Ef27040842495`](https://base-sepolia.blockscout.com/address/0xE363b574002AD9f9EeD9f925F14Ef27040842495) |
+| Delivery | [`0xf681b91eD5B26180Bdc1b8056Ac47865F6439069`](https://base-sepolia.blockscout.com/address/0xf681b91eD5B26180Bdc1b8056Ac47865F6439069) |
+
 ## 1. Set up (each player, on their own computer)
 
 In the project folder:
@@ -27,7 +36,7 @@ npm run wallet
 | [ethfaucet.com](https://ethfaucet.com/networks/base) | |
 | [Alchemy](https://www.alchemy.com/faucets/base-sepolia), [QuickNode](https://faucet.quicknode.com/base/sepolia) | Only work for wallets with some ETH on the real network. Do not move real money for this; use another faucet |
 
-Check that it arrived (the contracts must be deployed first):
+Check that it arrived:
 
 ```bash
 unset PLAYER
@@ -53,6 +62,7 @@ Player 2 sends their address to player 1. Then:
 Use the game number that `new` prints instead of 5. `node scripts/play.js status 5` shows whose turn it is and the next command.
 
 - Each phase lasts 10 minutes. If you do not commit and reveal in time, you lose your stake. Only run `start` when both of you are ready.
+- If you see "No chain answers", your connection dropped and nothing was sent. Run the same command again.
 - Reveal from the same computer you committed from: the secret for your move is saved there, in `.secrets/`.
 - Do not tell the other player your move before both of you have committed.
 - Use 2 players. With 3 or more, friends can gang up on one player.

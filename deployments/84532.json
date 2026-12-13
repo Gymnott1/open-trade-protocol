@@ -1,0 +1,52 @@
+{
+  "chainId": 84532,
+  "network": "Base Sepolia",
+  "deployer": "0x9886fCf20Cc69b4fbb2A11d0E7A77CD44c7493e6",
+  "deployedAt": "2026-12-13T20:04:17.136Z",
+  "contracts": {
+    "TradeCore": "0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10",
+    "RockPaperScissors": "0x56B909901e9F3a8593E1a89A49814A97De96b705",
+    "Jury": "0xE363b574002AD9f9EeD9f925F14Ef27040842495",
+    "Delivery": "0xf681b91eD5B26180Bdc1b8056Ac47865F6439069"
+  },
+  "details": {
+    "TradeCore": {
+      "args": [],
+      "transaction": "0x1749ac5a93dc3d5f6c1b7259f0adfc55dc31250dad234935549740916bb79929",
+      "block": 71351912
+    },
+    "RockPaperScissors": {
+      "args": [
+        "0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10"
+      ],
+      "transaction": "0xddf3eb50eea893623c15006b720bc377e558df2b3f58905f517825bf4e9a9462",
+      "block": 71351921
+    },
+    "Jury": {
+      "args": [
+        "1000000000000000",
+        "3000000000000000",
+        "3600",
+        "86400"
+      ],
+      "transaction": "0x7e2488e556d2f64e77e705f75ea663a609efa0a0658b875f2746c50bc2aa907f",
+      "block": 71351931
+    },
+    "Delivery": {
+      "args": [
+        "0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10",
+        "0xE363b574002AD9f9EeD9f925F14Ef27040842495",
+        "3600"
+      ],
+      "transaction": "0xdfda3af337a1016a5b4a0e9c17cf13c89b87d4a70c29ec79f0f664c5a89816e0",
+      "block": 71351940
+    }
+  },
+  "settings": {
+    "jurorStake": "0.001",
+    "disputeDeposit": "0.003",
+    "juryWindow": 3600,
+    "answerWindow": 86400,
+    "riderWait": 3600
+  }
+}

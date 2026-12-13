@@ -1,6 +1,13 @@
 # Open Trade Protocol: MVP
 
-Status on 13 December 2026: the contracts are written in Solidity 0.8.26 and their tests pass on a local chain, including attack tests and randomised money checks. Two players can play from the command line on a local chain. Nothing is audited or deployed to a public network. Use test money only.
+Status on 13 December 2026: the contracts are written in Solidity 0.8.26 and their tests pass on a local chain, including attack tests and randomised money checks. The contracts are on the Base Sepolia test network, where a full two-player game has been played from the command line. Nothing is audited. Use test money only.
+
+| Contract | Address on Base Sepolia |
+|---|---|
+| TradeCore | [`0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10`](https://base-sepolia.blockscout.com/address/0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10) |
+| RockPaperScissors | [`0x56B909901e9F3a8593E1a89A49814A97De96b705`](https://base-sepolia.blockscout.com/address/0x56B909901e9F3a8593E1a89A49814A97De96b705) |
+| Jury | [`0xE363b574002AD9f9EeD9f925F14Ef27040842495`](https://base-sepolia.blockscout.com/address/0xE363b574002AD9f9EeD9f925F14Ef27040842495) |
+| Delivery | [`0xf681b91eD5B26180Bdc1b8056Ac47865F6439069`](https://base-sepolia.blockscout.com/address/0xf681b91eD5B26180Bdc1b8056Ac47865F6439069) |
 
 ## 1. The idea
 
@@ -212,7 +219,7 @@ A new trade type is a new rulebook contract that calls `open` and `settle` on Tr
 |---|---|
 | 1. Contracts and tests (done) | All tests pass, including attacks and money accounting |
 | 2. Command line (done) | Two friends finish a game on a local chain |
-| 3. Testnet | The same game runs on Base Sepolia |
+| 3. Testnet (done) | The same game runs on Base Sepolia |
 | 4. Web app | Play from a phone browser |
 | 5. Hardening | Verifiable randomness, appeals, pairs knockout for 3 or more players, simulation of cheaters, outside audit |
 
@@ -1077,20 +1084,24 @@ contract Delivery {
 import { defineConfig } from "hardhat/config";
 import toolbox from "@nomicfoundation/hardhat-toolbox-mocha-ethers";
 
+const solidity = {
+  version: "0.8.26",
+  settings: {
+    viaIR: true,
+    optimizer: { enabled: true, runs: 200 },
+    evmVersion: "paris",
+  },
+};
+
 export default defineConfig({
   plugins: [toolbox],
   networks: {
     // Only used to check source code on the explorer. The scripts in scripts/ connect by themselves.
     baseSepolia: { type: "http", chainType: "op", chainId: 84532, url: "https://sepolia.base.org" },
   },
-  solidity: {
-    version: "0.8.26",
-    settings: {
-      viaIR: true,
-      optimizer: { enabled: true, runs: 200 },
-      evmVersion: "paris",
-    },
-  },
+  // Public deployments and verification use "production". If it is left out, Hardhat fills it in
+  // without the settings above, and the deployed code is not the code that was tested.
+  solidity: { profiles: { default: solidity, production: { ...solidity, isolated: true } } },
 });
 ```
 
