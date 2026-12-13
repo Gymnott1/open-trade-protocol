@@ -96,9 +96,11 @@ describe("Flaw 2: an offline buyer could lose everything", () => {
     await time.setNextBlockTimestamp((await w.jury.info(caseId)).deadline);
     await w.jury.connect(seller).respond(caseId, { value: DEPOSIT });
     for (let attempt = 0; attempt < 3; attempt++) {
-      await mine(6);
       await time.setNextBlockTimestamp((await w.jury.info(caseId)).deadline);
-      const seated = await w.drawNow(caseId);
+      await w.push(); // called at the last second, drawn as soon as the seed is known
+      await mine(6);
+      await w.push();
+      const seated = await w.seatedOn(caseId);
       await time.setNextBlockTimestamp((await w.jury.info(caseId)).revealBy + 1n);
       await w.jury.tally(caseId);
       // silent jurors were slashed and removed; refill the pool
@@ -138,7 +140,8 @@ describe("Flaw 4: disputes could open on closed trades", () => {
 describe("Flaw 5: the jury could be steered after the seed was public", () => {
   let w, caseId, snapshot;
   const redraw = async () => {
-    const seated = (await w.drawNow(caseId)).map((s) => s.address);
+    await w.push();
+    const seated = (await w.seatedOn(caseId)).map((s) => s.address);
     await snapshot.restore();
     return seated;
   };
@@ -146,8 +149,23 @@ describe("Flaw 5: the jury could be steered after the seed was public", () => {
     w = await load();
     const { id, buyer, rider } = await w.pickedUpOrder();
     caseId = await w.openAndAnswer(id, rider, buyer);
+    await w.push(); // the case is called and its seed block fixed
     await mine(6); // blockhash(seedBlock) is now known to everyone
     snapshot = await networkHelpers.takeSnapshot();
+  });
+
+  it("a wallet searched for after the seed is public, with a winning score, still cannot sit", async () => {
+    const before = await redraw();
+    const { seedBlock } = await w.jury.info(caseId);
+    const { hash } = await ethers.provider.getBlock(seedBlock);
+    const score = (who) => BigInt(ethers.keccak256(
+      ethers.AbiCoder.defaultAbiCoder().encode(["bytes32", "uint256", "address"], [hash, caseId, who])));
+    const lowest = before.map(score).reduce((x, y) => (x < y ? x : y));
+    let found;
+    do found = ethers.Wallet.createRandom(); while (score(found.address) >= lowest);
+    await w.signers[17].sendTransaction({ to: found.address, value: 2n * STAKE });
+    await w.jury.connect(found.connect(ethers.provider)).register({ value: STAKE });
+    expect(await redraw()).to.deep.equal(before);
   });
 
   it("registering extra jurors after the seed does not change who is drawn", async () => {
@@ -158,11 +176,7 @@ describe("Flaw 5: the jury could be steered after the seed was public", () => {
     }
   });
 
-  it("a juror who was not drawn cannot change the jury by leaving", async () => {
-    const before = await redraw();
-    for (const j of w.jurors.filter((x) => !before.includes(x.address))) {
-      await w.jury.connect(j).leave();
-      expect(await redraw(), `${j.address} left`).to.deep.equal(before);
-    }
+  it("no juror can leave once the case is called, so leaving cannot change the jury either", async () => {
+    for (const j of w.jurors) await expect(w.jury.connect(j).leave()).to.be.revertedWith("draw in progress");
   });
 });

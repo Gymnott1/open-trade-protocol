@@ -161,7 +161,8 @@ describe("Attack: acting outside deadlines", () => {
 
     const o = await w.pickedUpOrder();
     const caseId = await w.openAndAnswer(o.id, o.rider, o.buyer);
-    await expect(w.jury.draw(caseId)).to.be.revertedWith("not ready");
+    await w.push();
+    await expect(w.push()).to.be.revertedWith("not ready");
     await expect(w.jury.giveUp(caseId)).to.be.revertedWith("not yet");
     const [j0, j1] = await w.seat(caseId);
     await expect(w.jury.connect(o.rider).drop(caseId)).to.be.revertedWith("too late");
@@ -272,10 +273,8 @@ describe("Attack: draining or locking money", () => {
     const o = await w.pickedUpOrder();
     const caseId = await w.openAndAnswer(o.id, o.rider, o.buyer);
     for (const j of w.jurors) await w.jury.connect(j).leave();
-    await mine(6);
-    await expect(w.jury.draw(caseId)).to.be.revertedWith("not enough jurors");
+    await expect(w.push()).to.be.revertedWith("nothing to draw");
     for (const j of w.jurors.slice(0, 3)) await w.jury.connect(j).register({ value: STAKE });
-    await w.jury.draw(caseId); // the seed is older than these jurors: picks a new one
     expect(await w.seat(caseId)).to.have.length(3);
   });
 

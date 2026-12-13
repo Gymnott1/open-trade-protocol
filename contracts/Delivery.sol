@@ -32,6 +32,7 @@ contract Delivery {
     uint256 private constant PICKUP_LIMIT = 2 days;
     uint256 private constant MAX_WINDOW = 1 days;
     uint256 private constant EXPIRY = 40 days;
+    uint256 private constant DEPOSIT_PERCENT = 2;
     uint256 private constant SPARE = 2 days;  // slack for people to send the closing transactions
 
     event Ordered(uint256 indexed id, address buyer, address seller, address rider);
@@ -113,6 +114,13 @@ contract Delivery {
         _payRiderFailed(id, o);
     }
 
+    /// What each side of a dispute about this order must put up.
+    function disputeDeposit(uint256 id) public view returns (uint256) {
+        uint256 share = orders[id].price * DEPOSIT_PERCENT / 100;
+        uint256 least = jury.minDeposit();
+        return share > least ? share : least;
+    }
+
     /// Buyer: "wrong goods" (after delivery). Rider: "buyer will not give the code".
     function dispute(uint256 id) external payable {
         Order storage o = orders[id];
@@ -125,6 +133,8 @@ contract Delivery {
         require(block.timestamp <= o.deadline, "window closed");
         // deadline = pickup time + window while the stage is PickedUp
         require(msg.sender == o.buyer || block.timestamp + o.window >= uint256(o.deadline) + riderWait, "too early");
+        // Exact, because the other side must match it or lose: nobody can be priced out of answering.
+        require(msg.value == disputeDeposit(id), "deposit");
         _to(id, o, Stage.Disputed);
         core.hold(id);
         o.caseId = jury.open{value: msg.value}(msg.sender, other, third);

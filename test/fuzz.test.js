@@ -112,8 +112,8 @@ class Fuzzer {
         finalize: () => delivery.connect(anyone).finalize(o.id),
         claimLate: () => delivery.connect(anyone).claimLate(o.id),
         noPickup: () => delivery.connect(anyone).noPickup(o.id),
-        buyerDispute: () => delivery.connect(o.buyer).dispute(o.id, { value: DEPOSIT }),
-        riderDispute: () => delivery.connect(o.rider).dispute(o.id, { value: DEPOSIT }),
+        buyerDispute: async () => delivery.connect(o.buyer).dispute(o.id, { value: await delivery.disputeDeposit(o.id) }),
+        riderDispute: async () => delivery.connect(o.rider).dispute(o.id, { value: await delivery.disputeDeposit(o.id) }),
         resolveOrder: () => delivery.connect(anyone).resolve(o.id),
       });
       if (caseId !== 0n) {
@@ -127,12 +127,11 @@ class Fuzzer {
         const show = (j) => jury.connect(j).revealVote(caseId, ...(this.secrets.get(`v${caseId}-${k.attempt}-${j.address}`) ?? [1, salt()]));
         const seated = k.jurors.map(who);
         Object.assign(all, {
-          respond: () => jury.connect(who(k.respondent)).respond(caseId, { value: DEPOSIT }),
-          respondAgain: () => jury.connect(who(k.respondent)).respond(caseId, { value: DEPOSIT }),
+          respond: () => jury.connect(who(k.respondent)).respond(caseId, { value: k.deposit }),
+          respondAgain: () => jury.connect(who(k.respondent)).respond(caseId, { value: k.deposit }),
           defaultRuling: () => jury.connect(anyone).defaultRuling(caseId),
           drop: () => jury.connect(who(this.pick([k.claimant, k.respondent]))).drop(caseId),
-          draw: () => jury.connect(anyone).draw(caseId),
-          drawFirst: async () => jury.connect(anyone).draw(await jury.nextCase()),
+          draw: () => jury.connect(anyone).draw(),
           leaveAll: async () => { for (const j of this.jurorPool) await jury.connect(j).leave().catch(() => {}); },
           giveUp: () => jury.connect(anyone).giveUp(caseId),
           tally: () => jury.connect(anyone).tally(caseId),
@@ -173,7 +172,7 @@ class Fuzzer {
     const { status, deadline } = await jury.info(o.caseId);
     if (status === AWAITING_RESPONSE && now > deadline) return ["defaultRuling"];
     if (status === AWAITING_RESPONSE) return this.pick([["respond"], ["respond"], ["respond"], [`wait${DAY + 1}`, "defaultRuling"]]);
-    if (status === AWAITING_DRAW) return this.pick([["blocks6", "drawFirst", "blocks6", "draw"], ["blocks6", "drawFirst", "blocks6", "draw"],
+    if (status === AWAITING_DRAW) return this.pick([["draw", "blocks6", "draw"], ["draw", "blocks6", "draw"],
       ["blocks6", "draw"], ["drop", "drop"], [`wait${MAX_WAIT + 1}`, "giveUp"], ["agreeAll"]]);
     if (status === VOTING) return this.pick([["voteAll", "showAll", "tally"], ["voteAll", "showAll", "tally"],
       ["voteAll", "showOne", "wait3601", "wait3601", "tally"], ["voteOne", "wait3601", "showOne", "wait3601", "tally"], ["wait3601", "wait3601", "tally"]]);
@@ -220,22 +219,29 @@ class Fuzzer {
     await this.checkLine(cases);
     const juryOwes = sum(await Promise.all(signers.map((s) => jury.balances(s.address))))
       + sum((await Promise.all(signers.map((s) => jury.registered(s.address)))).map((r) => (r ? STAKE : 0n)))
-      + sum(cases.filter((k) => k.status !== DONE).map((k) => k.pot + (k.status === AWAITING_RESPONSE ? 1n : 2n) * DEPOSIT));
+      + sum(cases.filter((k) => k.status !== DONE).map((k) => k.pot + (k.status === AWAITING_RESPONSE ? 1n : 2n) * k.deposit));
     expect(await ethers.provider.getBalance(jury.target), "jury").to.equal(juryOwes);
     expect(await core.balances(this.outsider.address), "outsider").to.equal(0n);
   }
 
-  /** nextCase() must be the waiting case that joined first, with failed juries ahead of everyone. */
+  /** nextCase() must be the waiting case with the largest deposit, then the one opened first. */
   async checkLine(cases) {
     const now = BigInt(await networkHelpers.time.latest());
     const free = await this.jury.freeJurors(...Array(3).fill(ethers.ZeroAddress));
     const first = await this.jury.nextCase();
+    const called = await this.jury.called();
+    // a called case must stay seatable: it is out of the line and nobody can leave before its draw
+    if (called !== 0n) {
+      const k = cases[Number(called) - 1];
+      expect(k.status, "called").to.equal(AWAITING_DRAW);
+      expect(await this.jury.freeJurors(k.claimant, k.respondent, k.excluded), "called").to.be.greaterThanOrEqual(3n);
+    }
     const ready = [];
     for (const [i, k] of cases.entries())
-      if (k.status === AWAITING_DRAW && now <= k.deadline && free >= 3n && (await this.jury.freeJurors(k.claimant, k.respondent, k.excluded)) >= 3n)
-        ready.push({ id: BigInt(i + 1), retry: k.attempt > 0n, at: k.queuedAt });
+      if (k.status === AWAITING_DRAW && BigInt(i + 1) !== called && now <= k.deadline && free >= 3n && (await this.jury.freeJurors(k.claimant, k.respondent, k.excluded)) >= 3n)
+        ready.push({ id: BigInt(i + 1), deposit: k.deposit });
     if (!ready.length) return expect(first, "line").to.equal(0n);
-    ready.sort((x, y) => (x.retry !== y.retry ? (x.retry ? -1 : 1) : Number(x.retry ? y.at - x.at : x.at - y.at)));
+    ready.sort((x, y) => Number(y.deposit - x.deposit || x.id - y.id));
     expect(first, "line").to.equal(ready[0].id);
   }
 
@@ -243,6 +249,7 @@ class Fuzzer {
   async drain() {
     const { core, jury, delivery, signers } = this;
     await skip(41 * DAY);
+    for (let i = 0; i < 3 && (await jury.called()) !== 0n; i++) { await jury.draw(); await mine(6); }
     for (let id = 1n; id < (await jury.nextId()); id++) {
       for (let status; (status = (await jury.info(id)).status) !== DONE; ) {
         await skip(8 * DAY);
@@ -301,18 +308,18 @@ describe("Randomised jury line", function () {
     const actions = {
       open: async () => {
         const excluded = f.rand() < 0.5 ? f.pick(w.jurors).address : ethers.ZeroAddress;
-        await jury.connect(x).open(x.address, y.address, excluded, { value: DEPOSIT });
-        await jury.connect(y).respond((await jury.nextId()) - 1n, { value: DEPOSIT });
+        const value = DEPOSIT + BigInt(f.int(4)); // ties and differences
+        await jury.connect(x).open(x.address, y.address, excluded, { value });
+        await jury.connect(y).respond((await jury.nextId()) - 1n, { value });
       },
       join: () => jury.connect(f.pick(w.jurors)).register({ value: STAKE }),
       leave: () => jury.connect(f.pick(w.jurors)).leave(),
       blocks: () => mine(6),
       oldSeeds: () => mine(260),
-      drawFirst: async () => jury.draw(await jury.nextCase()),
-      drawAny: async () => {
-        const [id, first] = [await anyCase(), await jury.nextCase()];
-        await jury.draw(id);
-        if (id !== first) throw new Error("drew out of turn");
+      draw: async () => {
+        const [before, next] = [await jury.called(), await jury.nextCase()];
+        await jury.draw();
+        if (before === 0n) expect(await jury.called(), "called out of turn").to.equal(next);
       },
       dropAny: async () => { const id = await anyCase(); await jury.connect(x).drop(id); await jury.connect(y).drop(id); },
       giveUpAny: async () => jury.giveUp(await anyCase()),
@@ -323,7 +330,7 @@ describe("Randomised jury line", function () {
       },
       day: () => skip(DAY),
     };
-    const names = Object.keys(actions).flatMap((n) => Array({ open: 3, join: 3, blocks: 2, drawFirst: 2, tallyAny: 4 }[n] ?? 1).fill(n));
+    const names = Object.keys(actions).flatMap((n) => Array({ open: 3, join: 3, blocks: 2, draw: 4, tallyAny: 4 }[n] ?? 1).fill(n));
     for (let i = 0; i < Math.max(STEPS * 2, 200); i++) {
       const name = f.pick(names);
       f.log.push(name);

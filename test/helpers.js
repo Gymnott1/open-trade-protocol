@@ -88,19 +88,19 @@ export class World {
   }
 
   /** Price 2, fee 0.2, seller bond 1, rider bond 2 by default. Not funded yet. */
-  async newOrder({ riderBond = E("2"), window = 600, code = newSecret() } = {}) {
+  async newOrder({ price = E("2"), riderBond = price, window = 600, code = newSecret() } = {}) {
     const { delivery, signers } = this;
     const [, buyer, seller, rider] = signers;
     const id = await eventId(
       delivery.connect(buyer).create(
-        seller.address, rider.address, E("2"), E("0.2"), E("1"), riderBond, await delivery.hashCode(code), window),
+        seller.address, rider.address, price, E("0.2"), E("1"), riderBond, await delivery.hashCode(code), window),
       delivery, "Ordered");
-    return { id, code, buyer, seller, rider, riderBond };
+    return { id, code, buyer, seller, rider, riderBond, price };
   }
 
   async fundedOrder(options) {
     const o = await this.newOrder(options);
-    await this.core.connect(o.buyer).fund(o.id, { value: E("2.2") });
+    await this.core.connect(o.buyer).fund(o.id, { value: o.price + E("0.2") });
     await this.core.connect(o.seller).fund(o.id, { value: E("1") });
     await this.core.connect(o.rider).fund(o.id, { value: o.riderBond });
     await this.delivery.connect(o.seller).handOver(o.id);
@@ -122,8 +122,17 @@ export class World {
   /** A rider's dispute first waits out the minimum time after pickup. */
   async openDispute(id, claimant) {
     if ((await this.delivery.order(id)).rider === claimant.address) await skip(RIDER_WAIT);
-    await this.delivery.connect(claimant).dispute(id, { value: this.deposit });
+    await this.delivery.connect(claimant).dispute(id, { value: await this.disputeDeposit(id) });
     return (await this.delivery.order(id)).caseId;
+  }
+
+  disputeDeposit(id) {
+    return this.delivery.disputeDeposit(id);
+  }
+
+  async answer(caseId, respondent) {
+    const { deposit } = await this.jury.info(caseId);
+    return this.jury.connect(respondent).respond(caseId, { value: deposit });
   }
 
   /** Every free juror leaves, so no jury can be seated and the case becomes void. */
@@ -136,19 +145,27 @@ export class World {
 
   async openAndAnswer(id, claimant, respondent) {
     const caseId = await this.openDispute(id, claimant);
-    await this.jury.connect(respondent).respond(caseId, { value: this.deposit });
+    await this.answer(caseId, respondent);
     return caseId;
   }
 
-  async seat(caseId) {
-    await mine(6);
-    return this.drawNow(caseId);
+  /** One push of the line by anyone: calls the next case, or draws the jury of the case already called. */
+  async push(who = this.signers[0]) {
+    return this.jury.connect(who).draw();
   }
 
-  async drawNow(caseId) {
-    await this.jury.draw(caseId);
-    const seated = (await this.jury.info(caseId)).jurors;
-    return seated.map((a) => this.signers.find((s) => s.address === a));
+  async seatedOn(caseId) {
+    return (await this.jury.info(caseId)).jurors.map((a) => this.signers.find((s) => s.address === a));
+  }
+
+  /** Push the line until this case has a jury. Cases ahead of it are seated first. */
+  async seat(caseId) {
+    for (let i = 0; i < 12; i++) {
+      await mine(6);
+      await this.push();
+      if ((await this.jury.info(caseId)).status === 3n) return this.seatedOn(caseId);
+    }
+    throw new Error(`case ${caseId} never got a jury`);
   }
 
   /** Ballot: 1 proven, 2 not proven, null silent. */

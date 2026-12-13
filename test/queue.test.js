@@ -4,7 +4,7 @@ import {
   DAY, DEPOSIT, E, MAX_WAIT, STAKE, deployAll, ethers, eventId, mine, networkHelpers, skip,
 } from "./helpers.js";
 
-const VOTING = 3n;
+const [WAITING, VOTING, DONE] = [2n, 3n, 4n];
 let w;
 beforeEach(async () => { w = await networkHelpers.loadFixture(deployAll); });
 
@@ -19,10 +19,10 @@ async function waitingCase() {
 }
 
 /** A case with no trade behind it, opened and answered by two wallets of one person. */
-async function fakeCase(excluded = ethers.ZeroAddress) {
+async function fakeCase(excluded = ethers.ZeroAddress, deposit = DEPOSIT) {
   const [x, y] = [w.signers[17], w.signers[18]];
-  const id = await eventId(w.jury.connect(x).open(x.address, y.address, excluded, { value: DEPOSIT }), w.jury, "Opened");
-  await w.jury.connect(y).respond(id, { value: DEPOSIT });
+  const id = await eventId(w.jury.connect(x).open(x.address, y.address, excluded, { value: deposit }), w.jury, "Opened");
+  await w.jury.connect(y).respond(id, { value: deposit });
   return id;
 }
 
@@ -48,7 +48,6 @@ describe("Queue: no free jurors", () => {
     await skip(6 * DAY);
     await mine(6);
     await enrol(w.jurors.slice(0, 3));
-    await w.jury.draw(caseId); // picks a seed these jurors could not have known
     await w.vote(caseId, await w.seat(caseId), [1, 1, 1]);
     await w.delivery.resolve(o.id);
     await w.expectBalances([[o.buyer, E("3")], [o.seller, 0n], [o.rider, E("2.2")]]);
@@ -58,51 +57,98 @@ describe("Queue: no free jurors", () => {
     const o = await w.deliveredOrder();
     for (let i = 0; i < 2; i++) await w.seat(await fakeCase()); // 6 of 7 jurors are busy
     const caseId = await w.openAndAnswer(o.id, o.buyer, o.seller);
-    const more = await fakeCase(); // the seller keeps going, but is now behind the buyer
+    const more = await fakeCase(); // the seller keeps going, but with the same deposit is behind the buyer
     for (const fake of [1n, 2n]) {
       const seated = (await w.jury.info(fake)).jurors.map((a) => w.signers.find((s) => s.address === a));
       await w.vote(fake, seated, [1, 1, 1]);
     }
-    await mine(6);
-    await expect(w.jury.draw(more)).to.be.revertedWith("not first in line");
-    await w.jury.draw(caseId);
+    expect(await w.jury.nextCase()).to.equal(caseId);
+    expect(await status(more)).to.equal(WAITING);
     await w.vote(caseId, await w.seat(caseId), [1, 1, 1]);
     await w.delivery.resolve(o.id);
     await w.expectBalances([[o.buyer, E("3")], [o.seller, 0n]]);
   });
 });
 
-describe("Queue: first come, first served", () => {
-  it("a later case cannot be drawn first, and anyone may draw the first one", async () => {
+/** Call the next case and say which one it was. */
+async function callNext(who) {
+  await w.push(who);
+  return w.jury.called();
+}
+
+describe("Queue: equal deposits are first come, first served", () => {
+  it("nobody chooses the case: the line does, whoever pushes it", async () => {
     const [first, second] = [await waitingCase(), await waitingCase()];
+    expect(await callNext(w.signers[9])).to.equal(first.caseId);
+    await expect(w.push()).to.be.revertedWith("not ready");
     await mine(6);
-    await expect(w.jury.draw(second.caseId)).to.be.revertedWith("not first in line");
-    await w.jury.connect(w.signers[9]).draw(first.caseId);
-    await w.jury.draw(second.caseId);
-    expect(await status(second.caseId)).to.equal(VOTING);
+    await w.push(w.signers[9]);
+    expect(await status(first.caseId)).to.equal(VOTING);
+    expect(await callNext()).to.equal(second.caseId);
   });
 
-  it("a new case with a fresh seed cannot overtake one whose seed is too old", async () => {
-    const first = await waitingCase();
-    await leave(w.jurors);
+  it("nothing can be called while nobody waits", async () => {
+    await expect(w.push()).to.be.revertedWith("nothing to draw");
+  });
+
+  it("a called case whose seed became too old gets a new one and keeps its turn", async () => {
+    const [first, second] = [await waitingCase(), await waitingCase()];
+    await callNext();
     await mine(300);
-    await enrol(w.jurors.slice(0, 4));
-    const second = await waitingCase();
+    expect(await callNext()).to.equal(first.caseId); // new seed
+    await expect(w.push()).to.be.revertedWith("not ready");
     await mine(6);
-    await expect(w.jury.draw(second.caseId)).to.be.revertedWith("not first in line");
-    await w.jury.draw(first.caseId); // new seed
-    await expect(w.jury.draw(second.caseId)).to.be.revertedWith("not first in line");
-    await w.seat(first.caseId);
+    await w.push();
     expect(await status(first.caseId)).to.equal(VOTING);
+    expect(await status(second.caseId)).to.equal(WAITING);
   });
 
-  it("a case whose jury failed goes back to the front, not the end", async () => {
-    const [first, second] = [await waitingCase(), await waitingCase()];
+  it("a case whose jury failed returns to its own place, not to the end", async () => {
+    const [first, second, third] = [await waitingCase(), await waitingCase(), await waitingCase()];
     await w.vote(first.caseId, await w.seat(first.caseId), [null, null, null]);
+    for (const { caseId } of [first, second]) { // 4 jurors are left, so one jury at a time
+      expect(await w.jury.nextCase()).to.equal(caseId);
+      await w.vote(caseId, await w.seat(caseId), [1, 1, 1]);
+    }
+    expect(await w.jury.nextCase()).to.equal(third.caseId);
+  });
+
+  it("COST: a retry with a small deposit goes behind a larger one that came later", async () => {
+    const small = await waitingCase();
+    const seated = await w.seat(small.caseId);
+    const large = await fakeCase(undefined, DEPOSIT + 1n);
+    await w.vote(small.caseId, seated, [null, null, null]);
+    expect(await w.jury.nextCase()).to.equal(large);
+  });
+});
+
+describe("Queue: a called case is fixed until its jury is drawn", () => {
+  it("it cannot be dropped or given up, so its place and its deposits are really spent", async () => {
+    const id = await fakeCase();
+    expect(await callNext()).to.equal(id);
+    for (const p of [17, 18]) await expect(w.jury.connect(w.signers[p]).drop(id)).to.be.revertedWith("too late");
+    await skip(MAX_WAIT + 1);
+    await expect(w.jury.giveUp(id)).to.be.revertedWith("not yet");
+    await w.seat(id); // anyone can still finish the draw, however late
+    expect(await status(id)).to.equal(VOTING);
+  });
+
+  it("no juror can leave before the draw, and all free ones can right after it", async () => {
+    const id = await fakeCase();
+    await callNext();
+    for (const j of w.jurors) await expect(w.jury.connect(j).leave()).to.be.revertedWith("draw in progress");
+    const seated = await w.seat(id);
+    await leave(w.jurors.filter((j) => !seated.includes(j)));
+  });
+
+  it("a larger case that arrives after the call waits for the next turn", async () => {
+    const first = await waitingCase();
+    await callNext();
+    const larger = await fakeCase(undefined, 2n * DEPOSIT);
     await mine(6);
-    await expect(w.jury.draw(second.caseId)).to.be.revertedWith("not first in line");
-    await w.jury.draw(first.caseId);
+    await w.push();
     expect(await status(first.caseId)).to.equal(VOTING);
+    expect(await callNext()).to.equal(larger);
   });
 });
 
@@ -114,45 +160,83 @@ describe("Queue: cannot be stalled", () => {
     await w.jury.connect(w.signers[18]).drop(dropped);
     await skip(MAX_WAIT + 1); // nobody calls giveUp on the overdue case
     const real = await waitingCase();
-    await mine(6);
-    await expect(w.jury.draw(overdue)).to.be.revertedWith("waited too long");
-    await w.jury.draw(real.caseId);
-    expect(await status(real.caseId)).to.equal(VOTING);
-    await w.jury.giveUp(overdue);
+    expect(await callNext()).to.equal(real.caseId);
+    expect(await status(overdue)).to.equal(DONE); // closed on the way, deposits back as with giveUp
+    expect(await w.jury.balances(w.signers[17].address)).to.equal(2n * DEPOSIT);
+    await w.seat(real.caseId);
   });
 
   it("a case that rules out the only free jurors is passed over, then served when it can be", async () => {
     await leave(w.jurors.slice(3)); // 3 free jurors
     const picky = await fakeCase(w.jurors[0].address); // needs 3 others
     const real = await waitingCase();
-    await mine(6);
-    await expect(w.jury.draw(picky)).to.be.revertedWith("not first in line");
-    await w.jury.draw(real.caseId);
+    await w.seat(real.caseId);
+    expect(await status(picky)).to.equal(WAITING);
     await enrol(w.jurors.slice(3));
-    const later = await waitingCase();
-    await mine(6);
-    await expect(w.jury.draw(later.caseId)).to.be.revertedWith("not first in line");
-    await w.jury.draw(picky); // new seed
+    await waitingCase();
+    expect(await callNext()).to.equal(picky);
     await w.seat(picky);
-    expect(await status(picky)).to.equal(VOTING);
+  });
+
+  it("many blocked cases in front are passed over, in order", async () => {
+    await leave(w.jurors.slice(3));
+    for (const extra of [5n, 9n, 1n, 7n, 3n, 8n]) await fakeCase(w.jurors[0].address, DEPOSIT + extra);
+    const [a, b] = [await fakeCase(), await fakeCase(undefined, DEPOSIT + 2n)];
+    expect(await w.jury.nextCase()).to.equal(b);
+    await w.jury.connect(w.signers[17]).drop(b);
+    await w.jury.connect(w.signers[18]).drop(b);
+    expect(await w.jury.nextCase()).to.equal(a);
+  });
+
+  it("the order survives when cases are dropped from the middle of the line", async () => {
+    const ids = {};
+    for (const extra of [100n, 50n, 90n, 40n, 45n, 80n, 85n]) ids[extra] = await fakeCase(undefined, DEPOSIT + extra);
+    const drop = async (id) => { for (const p of [17, 18]) await w.jury.connect(w.signers[p]).drop(id); };
+    await drop(ids[40n]); // 85 fills its place, below 50, and has to climb
+    for (const extra of [100n, 90n, 85n, 80n, 50n, 45n]) {
+      expect(await w.jury.nextCase()).to.equal(ids[extra]);
+      await drop(ids[extra]);
+    }
+    expect(await w.jury.nextCase()).to.equal(0n);
   });
 
   it("opening and dropping many cases for free does not make a draw dearer", async () => {
     const cost = async () => {
       const snap = await networkHelpers.takeSnapshot();
-      const real = await waitingCase();
+      await waitingCase();
+      const call = (await (await w.push()).wait()).gasUsed;
       await mine(6);
-      const gas = (await (await w.jury.draw(real.caseId)).wait()).gasUsed;
+      const draw = (await (await w.push()).wait()).gasUsed;
       await snap.restore();
-      return Number(gas);
+      return Number(call + draw);
     };
     const before = await cost();
-    for (let i = 0; i < 25; i++) { // stepping over 25 leftovers would cost over 100,000 gas; which jurors are drawn moves it by up to 23,000
+    for (let i = 0; i < 25; i++) { // which jurors are drawn moves the cost by up to 23,000
       const id = await fakeCase();
       await w.jury.connect(w.signers[17]).drop(id);
       await w.jury.connect(w.signers[18]).drop(id);
     }
     expect(await cost()).to.be.lessThan(before + 40_000);
+  });
+
+  it("200 waiting cases in front add little to the cost of opening, answering and drawing", async () => {
+    const cost = async (deposit) => {
+      const [x, y] = [w.signers[17], w.signers[18]];
+      const snap = await networkHelpers.takeSnapshot();
+      const id = await w.jury.nextId();
+      await w.jury.connect(x).open(x.address, y.address, ethers.ZeroAddress, { value: deposit });
+      const answer = (await (await w.jury.connect(y).respond(id, { value: deposit })).wait()).gasUsed;
+      const call = (await (await w.push()).wait()).gasUsed;
+      await snap.restore();
+      return { answer: Number(answer), call: Number(call) };
+    };
+    await fakeCase();
+    const before = await cost(DEPOSIT + 999n);
+    for (let i = 0; i < 200; i++) await fakeCase(undefined, DEPOSIT + BigInt(i)); // worst case: each one climbs to the top
+    const after = await cost(DEPOSIT + 999n);
+    console.log(`      gas to answer ${before.answer} -> ${after.answer}, to call ${before.call} -> ${after.call}`);
+    expect(after.answer).to.be.lessThan(before.answer + 120_000);
+    expect(after.call).to.be.lessThan(before.call + 150_000);
   });
 });
 

@@ -20,6 +20,7 @@ contract Jury {
         uint64 commitBy;
         uint64 revealBy;
         uint256 seedBlock;
+        uint256 deposit;     // paid by each side; a larger one is served sooner
         uint256 pot;         // slashed stakes carried between attempts
         address[] jurors;
     }
@@ -27,7 +28,7 @@ contract Jury {
     uint64 public constant MAX_WAIT = 7 days; // a case waits at most this long for jurors, then it is void
 
     uint256 public immutable stake;
-    uint256 public immutable deposit;
+    uint256 public immutable minDeposit;
     uint32 public immutable window;          // seconds for each voting phase
     uint32 public immutable answerWindow;    // seconds the respondent has to answer
 
@@ -37,10 +38,11 @@ contract Jury {
     mapping(address => uint256) private joinedAt; // block in which the juror last became free
     mapping(address => bool) public registered;
     mapping(uint256 => Case) private cases;
-    // Cases waiting for a jury, as a ring that starts and ends at 0. Leaving the ring costs the same
-    // wherever the case stands, so finished cases never pile up in front of others.
-    mapping(uint256 => uint256) private nextInLine;
-    mapping(uint256 => uint256) private prevInLine;
+    // Cases waiting for a jury, as a binary heap with the next one at index 0. Joining and leaving cost
+    // the logarithm of its length, so nobody can make them too dear, and finished cases never pile up.
+    uint256[] private line;                        // deposit << 64 | (2^64 - 1 - case id): larger goes first
+    mapping(uint256 => uint256) private lineSlot;  // case id -> index in line + 1
+    uint256 public called;                         // taken from the line, its jury is about to be drawn
     mapping(uint256 => mapping(uint8 => mapping(address => bytes32))) public commits;
     mapping(uint256 => mapping(uint8 => mapping(address => uint8))) public votes; // 1 proven, 2 not
     mapping(uint256 => mapping(address => bool)) private dropVote;
@@ -48,12 +50,12 @@ contract Jury {
 
     event Opened(uint256 indexed id, address claimant, address respondent);
     event Evidence(uint256 indexed id, address by, bytes32 contentHash);
-    event Reseeded(uint256 indexed id, uint256 seedBlock);
+    event Called(uint256 indexed id, uint256 seedBlock);   // again if the seed became too old
     event Drawn(uint256 indexed id, address[] jurors);
     event Ruled(uint256 indexed id, Ruling ruling);
 
     constructor(uint256 _stake, uint256 _deposit, uint32 _window, uint32 _answerWindow) {
-        stake = _stake; deposit = _deposit; window = _window; answerWindow = _answerWindow;
+        stake = _stake; minDeposit = _deposit; window = _window; answerWindow = _answerWindow;
     }
 
     /// Longest a case can last if someone always acts at the last moment:
@@ -73,6 +75,7 @@ contract Jury {
 
     function leave() external {
         require(slot[msg.sender] != 0, "not free");
+        require(called == 0, "draw in progress");       // or jurors could leave to spoil a known result
         _remove(msg.sender);
         registered[msg.sender] = false;
         balances[msg.sender] += stake;
@@ -80,13 +83,14 @@ contract Jury {
 
     // ---- case ----
     function open(address claimant, address respondent, address excluded) external payable returns (uint256 id) {
-        require(msg.value == deposit, "deposit");
+        require(msg.value >= minDeposit, "deposit");
         require(claimant != respondent, "same party");
         id = nextId++;
         Case storage c = cases[id];
         c.claimant = claimant;
         c.respondent = respondent;
         c.excluded = excluded;
+        c.deposit = msg.value;
         c.status = Status.AwaitingResponse;
         c.deadline = uint64(block.timestamp + answerWindow);
         emit Opened(id, claimant, respondent);
@@ -95,23 +99,23 @@ contract Jury {
     function respond(uint256 id) external payable {
         Case storage c = cases[id];
         require(c.status == Status.AwaitingResponse && block.timestamp <= c.deadline, "closed");
-        require(msg.sender == c.respondent && msg.value == deposit, "respondent + deposit");
+        require(msg.sender == c.respondent && msg.value == c.deposit, "respondent + deposit");
         c.waitLeft = MAX_WAIT;
-        _joinLine(id, c, prevInLine[0]);        // at the end
+        _joinLine(id, c);
     }
 
     /// Silence has a price: no answer in time means the claim stands.
     function defaultRuling(uint256 id) external {
         Case storage c = cases[id];
         require(c.status == Status.AwaitingResponse && block.timestamp > c.deadline, "not yet");
-        balances[c.claimant] += deposit;
+        balances[c.claimant] += c.deposit;
         _done(id, c, Ruling.Proven);
     }
 
     /// Both sides settle before jurors are drawn: deposits come back.
     function drop(uint256 id) external {
         Case storage c = cases[id];
-        require(c.status == Status.AwaitingDraw && c.attempt == 0, "too late");
+        require(c.status == Status.AwaitingDraw && c.attempt == 0 && id != called, "too late");
         require(msg.sender == c.claimant || msg.sender == c.respondent, "not a party");
         dropVote[id][msg.sender] = true;
         if (dropVote[id][c.claimant] && dropVote[id][c.respondent]) {
@@ -127,33 +131,60 @@ contract Jury {
         emit Evidence(id, msg.sender, contentHash);
     }
 
-    /// The case that must be drawn next, or 0 if none can be. First come, first served, except that a
-    /// case is passed over while it is overdue or while its own people leave it fewer than 3 jurors.
+    /// The case that will be called next, or 0 if none can be. The largest deposit goes first, then the
+    /// dispute that was opened first, whenever it was answered. A case is passed over while it is overdue
+    /// or while its own people leave it fewer than 3 jurors (only possible with fewer than 6 free).
+    /// KNOWN GAP: a few hundred cases passed over like that make this too dear to run. See test/flood.
     function nextCase() public view returns (uint256 id) {
-        uint256 free = pool.length;
-        if (free < 3) return 0;
-        for (id = nextInLine[0]; id != 0; id = nextInLine[id]) {
-            Case storage c = cases[id];
-            if (block.timestamp > c.deadline) continue;
-            if (free >= 6 || freeJurors(c.claimant, c.respondent, c.excluded) >= 3) return id;
+        uint256 size = line.length;
+        if (pool.length < 3 || size == 0) return 0;
+        id = _idAt(0);
+        if (_canSeat(id)) return id;
+
+        // Rare: walk the heap in order. `next` holds the places whose parent was passed over.
+        uint256[] memory next = new uint256[](size + 1);
+        uint256 n = 1;
+        while (n > 0) {
+            uint256 best;
+            for (uint256 i = 1; i < n; i++) if (line[next[i]] > line[next[best]]) best = i;
+            uint256 at = next[best];
+            id = _idAt(at);
+            if (_canSeat(id)) return id;
+            next[best] = next[--n];
+            for (uint256 child = 2 * at + 1; child <= 2 * at + 2 && child < size; child++) next[n++] = child;
         }
+        return 0;
     }
 
-    /// Anyone may draw for the first case in line. If its seed is too old, or older than the jurors
-    /// who are free now, this picks a new seed block instead and must be called again after it.
+    /// Anyone may move the line. The first call takes the next case, whichever it is by then, and fixes
+    /// its seed block. The second, 6 or more blocks later, draws its jury. A called case cannot be
+    /// dropped any more, so deposits cannot be used to hold a place and then be taken back.
     ///
     /// Every juror gets a score from the seed and the three lowest sit. A score depends on nobody
-    /// else, and jurors who became free after the seed block are skipped, so joining or leaving
-    /// once the seed is public cannot steer the draw.
-    function draw(uint256 id) external {
+    /// else, jurors who became free after the seed block are skipped, and none can leave in between,
+    /// so joining or leaving once the seed is public cannot steer the draw.
+    function draw() external {
+        uint256 id = called;
+        if (id == 0) {
+            // Close overdue cases at the front, some per call, so that many of them cannot stop the line.
+            uint256 closed;
+            while (line.length > 0 && block.timestamp > cases[_idAt(0)].deadline) {
+                if (closed++ == 20) return;
+                _giveUp(_idAt(0));
+            }
+            id = nextCase();
+            if (id == 0 && closed > 0) return;
+            require(id != 0, "nothing to draw");
+            _leaveLine(id);
+            called = id;
+            _seed(id, cases[id]);
+            return;
+        }
         Case storage c = cases[id];
-        require(c.status == Status.AwaitingDraw && block.number > c.seedBlock, "not ready");
-        require(block.timestamp <= c.deadline, "waited too long");
-        uint256 first = nextCase();
-        require(first != 0, "not enough jurors");
-        require(first == id, "not first in line");
+        require(block.number > c.seedBlock, "not ready");
         bytes32 seed = blockhash(c.seedBlock);
-        if (seed == 0) { _reseed(id, c); return; }
+        if (seed == 0) { _seed(id, c); return; }
+        called = 0;
 
         address[3] memory best;
         uint256[3] memory low = [type(uint256).max, type(uint256).max, type(uint256).max];
@@ -172,8 +203,7 @@ contract Jury {
                 (low[2], best[2]) = (score, j);
             }
         }
-        if (best[2] == address(0)) { _reseed(id, c); return; }
-        _leaveLine(id);
+        // At least 3 could sit when the case was called, and none of them can have left since.
         uint256 waited = block.timestamp - c.queuedAt;
         c.waitLeft = waited < c.waitLeft ? c.waitLeft - uint64(waited) : 0;
         delete c.jurors;
@@ -190,9 +220,8 @@ contract Jury {
     /// Court could not be seated in time: nobody is punished.
     function giveUp(uint256 id) external {
         Case storage c = cases[id];
-        require(c.status == Status.AwaitingDraw && block.timestamp > c.deadline, "not yet");
-        _leaveLine(id);
-        _void(id, c);
+        require(c.status == Status.AwaitingDraw && block.timestamp > c.deadline && id != called, "not yet");
+        _giveUp(id);
     }
 
     function hashVote(uint256 id, uint8 attempt, address juror, uint8 vote, bytes32 salt)
@@ -250,18 +279,18 @@ contract Jury {
 
         if (win == 0) {                                 // no majority: nobody is paid
             c.attempt++;
-            if (c.attempt == 3) _void(id, c); else _joinLine(id, c, 0); // back to the front
+            if (c.attempt == 3) _void(id, c); else _joinLine(id, c);
             return;
         }
 
-        uint256 fees = c.pot + deposit;                 // loser's deposit + slashed stakes
+        uint256 fees = c.pot + c.deposit;                 // loser's deposit + slashed stakes
         c.pot = 0;
         for (uint256 i; i < 3; i++) {
             address j = c.jurors[i];
             if (votes[id][c.attempt][j] == win) balances[j] += fees / winners;
         }
         balances[first] += fees % winners;
-        balances[win == 1 ? c.claimant : c.respondent] += deposit;
+        balances[win == 1 ? c.claimant : c.respondent] += c.deposit;
         _done(id, c, win == 1 ? Ruling.Proven : Ruling.NotProven);
     }
 
@@ -284,33 +313,79 @@ contract Jury {
     }
 
     // ---- internal ----
-    function _joinLine(uint256 id, Case storage c, uint256 behind) private {
-        uint256 ahead = nextInLine[behind];
-        (nextInLine[behind], prevInLine[id]) = (id, behind);
-        (nextInLine[id], prevInLine[ahead]) = (ahead, id);
+    function _joinLine(uint256 id, Case storage c) private {
         c.status = Status.AwaitingDraw;
-        c.seedBlock = block.number + 5;
         c.queuedAt = uint64(block.timestamp);
         uint256 retry = c.attempt == 0 ? 0 : 3 * uint256(window);   // a new jury always gets some time
         c.deadline = uint64(block.timestamp + (c.waitLeft > retry ? c.waitLeft : retry));
+        line.push();
+        _siftUp(line.length - 1, c.deposit << 64 | (type(uint64).max - id));
     }
 
     function _leaveLine(uint256 id) private {
-        (uint256 behind, uint256 ahead) = (prevInLine[id], nextInLine[id]);
-        (nextInLine[behind], prevInLine[ahead]) = (ahead, behind);
-        delete nextInLine[id];
-        delete prevInLine[id];
+        uint256 at = lineSlot[id] - 1;
+        uint256 last = line[line.length - 1];
+        line.pop();
+        delete lineSlot[id];
+        if (at == line.length) return;
+        // The last case fills the gap, then moves to where it belongs.
+        if (at > 0 && line[(at - 1) / 2] < last) _siftUp(at, last); else _siftDown(at, last);
     }
 
-    function _reseed(uint256 id, Case storage c) private {
+    function _siftUp(uint256 at, uint256 key) private {
+        while (at > 0) {
+            uint256 parent = (at - 1) / 2;
+            uint256 other = line[parent];
+            if (other >= key) break;
+            _place(at, other);
+            at = parent;
+        }
+        _place(at, key);
+    }
+
+    function _siftDown(uint256 at, uint256 key) private {
+        uint256 size = line.length;
+        while (true) {
+            uint256 child = 2 * at + 1;
+            if (child >= size) break;
+            uint256 other = line[child];
+            if (child + 1 < size && line[child + 1] > other) other = line[++child];
+            if (other <= key) break;
+            _place(at, other);
+            at = child;
+        }
+        _place(at, key);
+    }
+
+    function _place(uint256 at, uint256 key) private {
+        line[at] = key;
+        lineSlot[_idOf(key)] = at + 1;
+    }
+
+    function _idOf(uint256 key) private pure returns (uint256) { return type(uint64).max - uint64(key); }
+    function _idAt(uint256 at) private view returns (uint256) { return _idOf(line[at]); }
+
+    /// Still in time, and at least 3 free jurors who are not its own people.
+    function _canSeat(uint256 id) private view returns (bool) {
+        Case storage c = cases[id];
+        return block.timestamp <= c.deadline
+            && (pool.length >= 6 || freeJurors(c.claimant, c.respondent, c.excluded) >= 3);
+    }
+
+    function _giveUp(uint256 id) private {
+        _leaveLine(id);
+        _void(id, cases[id]);
+    }
+
+    function _seed(uint256 id, Case storage c) private {
         c.seedBlock = block.number + 5;
-        emit Reseeded(id, c.seedBlock);
+        emit Called(id, c.seedBlock);
     }
 
     function _void(uint256 id, Case storage c) private {
         uint256 half = c.pot / 2;
-        balances[c.claimant] += deposit + half;
-        balances[c.respondent] += deposit + (c.pot - half);
+        balances[c.claimant] += c.deposit + half;
+        balances[c.respondent] += c.deposit + (c.pot - half);
         c.pot = 0;
         _done(id, c, Ruling.Void);
     }

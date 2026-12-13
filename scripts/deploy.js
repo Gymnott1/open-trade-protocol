@@ -26,7 +26,7 @@ async function main() {
 
     const settings = {
       jurorStake: ether("JUROR_STAKE", "0.001"),
-      disputeDeposit: ether("DISPUTE_DEPOSIT", "0.003"),
+      disputeDeposit: ether("DISPUTE_DEPOSIT", "0.003"), // the minimum; a delivery dispute costs 2% of the price if that is more
       juryWindow: seconds("JURY_WINDOW", 3600),
       answerWindow: seconds("ANSWER_WINDOW", 24 * 3600),
       riderWait: seconds("RIDER_WAIT", 3600),
