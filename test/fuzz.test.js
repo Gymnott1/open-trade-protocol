@@ -249,7 +249,7 @@ class Fuzzer {
   async drain() {
     const { core, jury, delivery, signers } = this;
     await skip(41 * DAY);
-    for (let i = 0; i < 3 && (await jury.called()) !== 0n; i++) { await jury.draw(); await mine(6); }
+    for (let i = 0; i < 3 && (await jury.called()) !== 0n; i++) { await mine(6); await jury.draw(); }
     for (let id = 1n; id < (await jury.nextId()); id++) {
       for (let status; (status = (await jury.info(id)).status) !== DONE; ) {
         await skip(8 * DAY);
@@ -313,6 +313,7 @@ describe("Randomised jury line", function () {
         await jury.connect(y).respond((await jury.nextId()) - 1n, { value });
       },
       join: () => jury.connect(f.pick(w.jurors)).register({ value: STAKE }),
+      joinAll: () => w.refill(), // a draw needs 6 free jurors, which single joins rarely reach
       leave: () => jury.connect(f.pick(w.jurors)).leave(),
       blocks: () => mine(6),
       oldSeeds: () => mine(260),
@@ -322,6 +323,14 @@ describe("Randomised jury line", function () {
         if (before === 0n && next !== 0n) expect(await jury.called(), "called out of turn").to.equal(next);
       },
       dropAny: async () => { const id = await anyCase(); await jury.connect(x).drop(id); await jury.connect(y).drop(id); },
+      verdict: async () => { // take the next case all the way
+        await w.refill();
+        const next = async () => (await jury.called()) || (await jury.nextCase());
+        if ((await next()) === 0n) await jury.draw(); // closes overdue cases at the front
+        const id = await next();
+        if (id === 0n) throw new Error("skipped");
+        await w.vote(id, await w.seat(id), f.pick([[1, 1, 2], [2, 2, 2], [1, 2, null], [null, null, null]]));
+      },
       giveUpAny: async () => jury.giveUp(await anyCase()),
       tallyAny: async () => {
         const id = await anyCase();
@@ -330,7 +339,7 @@ describe("Randomised jury line", function () {
       },
       day: () => skip(DAY),
     };
-    const names = Object.keys(actions).flatMap((n) => Array({ open: 3, join: 3, blocks: 2, draw: 4, tallyAny: 4 }[n] ?? 1).fill(n));
+    const names = Object.keys(actions).flatMap((n) => Array({ open: 3, join: 3, blocks: 2, draw: 4, tallyAny: 4, verdict: 5, joinAll: 2 }[n] ?? 1).fill(n));
     for (let i = 0; i < Math.max(STEPS * 2, 200); i++) {
       const name = f.pick(names);
       f.log.push(name);
@@ -343,6 +352,7 @@ describe("Randomised jury line", function () {
     }
     console.log(`      longest line: ${longest}; successful actions:`, Object.entries(count).map(([k, v]) => `${k}:${v}`).join(" "));
     expect(longest).to.be.greaterThan(2);
+    expect((count.verdict ?? 0) + (count.tallyAny ?? 0), "verdicts").to.be.greaterThan(2);
     await f.drain();
   });
 });
