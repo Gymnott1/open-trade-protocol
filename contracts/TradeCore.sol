@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+
+/// Holds the money for every kind of trade. It knows nothing about shoes or games.
+/// Core rule: a module may only divide a pot among the people who paid into it.
+contract TradeCore {
+    enum State { None, Funding, Active, Closed }
+
+    struct Trade {
+        address module;      // the rulebook for this trade
+        State state;
+        uint64 fundBy;
+        uint64 expiry;       // safety exit if a rulebook gets stuck
+        uint256 pot;
+        address[] parties;
+        uint256[] amounts;
+    }
+
+    uint256 public nextId = 1;
+    mapping(uint256 => Trade) private trades;
+    mapping(uint256 => mapping(address => bool)) public funded;
+    mapping(uint256 => mapping(address => bytes32)) private agreed;
+    mapping(address => uint256) public balances;
+
+    event Opened(uint256 indexed id, address indexed module, address[] parties, uint256[] amounts);
+    event Funded(uint256 indexed id, address indexed party);
+    event Closed(uint256 indexed id, uint256[] shares);
+
+    function open(address[] calldata parties, uint256[] calldata amounts, uint64 fundBy, uint64 expiry)
+        external returns (uint256 id)
+    {
+        require(parties.length >= 2 && parties.length <= 10, "2-10 parties");
+        require(parties.length == amounts.length, "length");
+        require(fundBy > block.timestamp && expiry > fundBy, "deadlines");
+        for (uint256 i; i < parties.length; i++) {
+            require(amounts[i] > 0, "zero amount");
+            for (uint256 j; j < i; j++) require(parties[i] != parties[j], "duplicate");
+        }
+        id = nextId++;
+        trades[id] = Trade(msg.sender, State.Funding, fundBy, expiry, 0, parties, amounts);
+        emit Opened(id, msg.sender, parties, amounts);
+    }
+
+    function fund(uint256 id) external payable {
+        Trade storage t = trades[id];
+        require(t.state == State.Funding && block.timestamp <= t.fundBy, "not funding");
+        require(!funded[id][msg.sender], "already funded");
+        require(msg.value == t.amounts[_index(t, msg.sender)], "wrong amount");
+        funded[id][msg.sender] = true;
+        t.pot += msg.value;
+        emit Funded(id, msg.sender);
+        for (uint256 i; i < t.parties.length; i++) if (!funded[id][t.parties[i]]) return;
+        t.state = State.Active;
+    }
+
+    /// Someone never paid: give everyone else their money back.
+    function cancel(uint256 id) external {
+        Trade storage t = trades[id];
+        require(t.state == State.Funding && block.timestamp > t.fundBy, "cannot cancel");
+        t.state = State.Closed;
+        for (uint256 i; i < t.parties.length; i++)
+            if (funded[id][t.parties[i]]) balances[t.parties[i]] += t.amounts[i];
+    }
+
+    /// The rulebook decides the split.
+    function settle(uint256 id, uint256[] calldata shares) external {
+        require(msg.sender == trades[id].module, "not module");
+        _close(id, shares);
+    }
+
+    /// Free way out of any trade: every party submits the identical split.
+    function agree(uint256 id, uint256[] calldata shares) external {
+        Trade storage t = trades[id];
+        require(t.state == State.Active, "not active");
+        _index(t, msg.sender);
+        bytes32 h = keccak256(abi.encode(shares));
+        agreed[id][msg.sender] = h;
+        for (uint256 i; i < t.parties.length; i++) if (agreed[id][t.parties[i]] != h) return;
+        _close(id, shares);
+    }
+
+    function expire(uint256 id) external {
+        Trade storage t = trades[id];
+        require(t.state == State.Active && block.timestamp > t.expiry, "not expired");
+        _close(id, t.amounts);
+    }
+
+    function withdraw() external {
+        uint256 amount = balances[msg.sender];
+        require(amount > 0, "nothing");
+        balances[msg.sender] = 0;
+        (bool ok, ) = msg.sender.call{value: amount}("");
+        require(ok, "send failed");
+    }
+
+    function info(uint256 id) external view returns (Trade memory) { return trades[id]; }
+    function isActive(uint256 id) external view returns (bool) { return trades[id].state == State.Active; }
+
+    function _close(uint256 id, uint256[] memory shares) private {
+        Trade storage t = trades[id];
+        require(t.state == State.Active, "not active");
+        require(shares.length == t.parties.length, "length");
+        uint256 sum;
+        for (uint256 i; i < shares.length; i++) {
+            sum += shares[i];
+            balances[t.parties[i]] += shares[i];
+        }
+        require(sum == t.pot, "must split whole pot");
+        t.state = State.Closed;
+        emit Closed(id, shares);
+    }
+
+    function _index(Trade storage t, address who) private view returns (uint256) {
+        for (uint256 i; i < t.parties.length; i++) if (t.parties[i] == who) return i;
+        revert("not a party");
+    }
+}
