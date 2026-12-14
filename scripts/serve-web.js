@@ -7,17 +7,21 @@ const WEB = path.join(import.meta.dirname, "..", "web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 
-/** `relays`: local test relays the page may also connect to. `extra`: more folders to serve, for the test gallery. */
-export async function serve({ port = 0, relays = [], extra = {} } = {}) {
+/** `relays`, `rpc`: addresses on this computer the page may also connect to. `extra`: more folders to serve.
+ *  `files`: text to answer with instead of a file. `scripts`: more scripts for the page, only used on this computer. `alone`: the page may connect to these addresses only. */
+export async function serve({ port = 0, relays = [], rpc, extra = {}, files = {}, scripts = [], alone = false } = {}) {
+  const allowed = [...relays, rpc].filter(Boolean);
   const server = createServer(async (request, response) => {
     let name = decodeURIComponent(new URL(request.url, "http://x").pathname);
+    if (Object.hasOwn(files, name)) return response.writeHead(200, { "content-type": TYPES[path.extname(name)], "cache-control": "no-store" }).end(files[name]);
     let root = WEB;
     for (const [prefix, folder] of Object.entries(extra)) if (name.startsWith(prefix)) { root = folder; name = name.slice(prefix.length - 1); }
     const file = path.join(root, name.endsWith("/") ? `${name}index.html` : name);
     try {
       if (!file.startsWith(root + path.sep)) throw new Error("outside");
       let body = await readFile(file);
-      if (relays.length && file.endsWith(".html")) body = String(body).replace("connect-src ", `connect-src ${relays.join(" ")} `);
+      if (allowed.length && file.endsWith(".html")) body = String(body).replace(/connect-src ([^;]*)/, (_, usual) => `connect-src ${allowed.join(" ")}${alone ? "" : ` ${usual}`}`)
+        .replace("</head>", `${scripts.map((s) => `<script type="module" src="${s}"></script>\n`).join("")}</head>`);
       response.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(body);
     } catch { response.writeHead(404).end("Not found"); }
   });

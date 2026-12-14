@@ -68,8 +68,9 @@ export async function chrome({ size = [1000, 800], offline = false } = {}) {
   const base = `http://${new URL(address).host}`;
   const attach = async (target) => {
     const w = await wire(target.webSocketDebuggerUrl);
-    const seen = { urls: [], errors: [] };
+    const seen = { urls: [], errors: [], asked: 0 };
     w.on((method, q) => {
+      if (method === "Page.javascriptDialogOpening") { seen.asked++; w.ask("Page.handleJavaScriptDialog", { accept: true }); } // "Leave this page?"
       if (method === "Network.requestWillBeSent") seen.urls.push(q.request.url);
       if (method === "Network.webSocketCreated") seen.urls.push(q.url);
       if (method === "Runtime.exceptionThrown") seen.errors.push(q.exceptionDetails.exception?.description ?? q.exceptionDetails.text);

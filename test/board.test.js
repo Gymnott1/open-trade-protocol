@@ -5,7 +5,7 @@ import { DAY, E, PAPER, ROCK, SCISSORS, deployAll, ethers, eventId, networkHelpe
 const S = E("0.001");
 const D = S / 10n;
 const HOUR = 3600;
-const MOVE_TIME = 300;
+const MOVE_TIME = 1800;
 const MOVES = [ROCK, PAPER, SCISSORS];
 const coder = ethers.AbiCoder.defaultAbiCoder();
 const NONE = ethers.ZeroHash;
@@ -193,7 +193,29 @@ describe("Open board: posting, cancelling and claiming", () => {
 describe("Open board: move and reveal", () => {
   beforeEach(load);
 
-  it("the move must come within 5 minutes; no moment belongs to both sides or to neither", async () => {
+  it("the board shows how every game ended, so stats need no event search", async () => {
+    const shown = async (g) => Number((await board.page(g.id + 1n, 1))[0].shown);
+    for (const move of MOVES) {
+      const g = await played({ move }, ROCK);
+      expect(await shown(g)).to.equal(0);
+      await reveal(g);
+      expect(await shown(g)).to.equal(move);
+    }
+    const lazyTaker = await ready();
+    const lazyPoster = await played();
+    const cancelled = await post();
+    await cancel(cancelled);
+    await skip(4 * HOUR + 1);
+    for (const g of [lazyTaker, lazyPoster]) { await finish(g); expect(await shown(g)).to.equal(4); }
+    expect(await shown(cancelled)).to.equal(0);
+    const agreed = await ready();
+    await w.offer(taker, agreed.id, [S + D, S]);
+    await w.offer(poster, agreed.id, [S + D, S]);
+    expect(await core.isActive(agreed.id)).to.equal(false);
+    expect(await shown(agreed)).to.equal(0); // the two agreed on something, nobody won
+  });
+
+  it("the move must come within 30 minutes; no moment belongs to both sides or to neither", async () => {
     let g = await ready();
     expect(await due(g)).to.equal((await now()) + MOVE_TIME);
     await at(await due(g));
@@ -400,7 +422,7 @@ describe("Open board: dodging", () => {
 describe("Open board: other attacks", () => {
   beforeEach(load);
 
-  it("claiming and never moving costs the whole stake and locks the poster for 5 minutes", async () => {
+  it("claiming and never moving costs the whole stake and locks the poster for 30 minutes", async () => {
     const g = await ready();
     const claimed = await now();
     await at((await due(g)) + 1);
@@ -409,12 +431,23 @@ describe("Open board: other attacks", () => {
     await w.expectBalances([[poster, 2n * S + D], [taker, 0n]]);
   });
 
-  it("KNOWN GAP: an honest taker whose move is held back for 5 minutes loses the whole stake", async () => {
+  it("KNOWN GAP: an honest taker whose move is held back for 30 minutes loses the whole stake", async () => {
     const g = await ready({ move: ROCK });
     await skip(MOVE_TIME + 1); // the wallet's provider was down, the chain stopped, or someone dropped it
     await expect(play(g, PAPER)).to.be.revertedWith("too late to move");
     await finish(g);
     await w.expectBalances([[poster, 2n * S + D], [taker, 0n]]);
+  });
+
+  it("the 30 minutes survive a 29-minute stop of the chain, but not one of 33 minutes like in August 2025", async () => {
+    let g = await ready({ move: ROCK });
+    await skip(29 * 60);
+    await play(g, PAPER);
+    await reveal(g);
+    await w.expectBalances([[poster, D], [taker, 2n * S]]);
+    g = await ready({ move: ROCK });
+    await skip(33 * 60);
+    await expect(play(g, PAPER)).to.be.revertedWith("too late to move");
   });
 
   it("KNOWN GAP: a poster who forgets loses 1.1 stakes, even after winning", async () => {
@@ -571,7 +604,7 @@ describe("Open board: random games against a model", function () {
       done[key] = (done[key] ?? 0) + 1;
     };
     for (done.steps = 0; done.steps < STEPS; done.steps++) {
-      t = (await now()) + any([1, 1, 2, 60, 299, 300, 301, HOUR, 4 * HOUR, 4 * HOUR + 1, DAY]);
+      t = (await now()) + any([1, 1, 2, 60, 1799, 1800, 1801, HOUR, 4 * HOUR, 4 * HOUR + 1, DAY]);
       const p = any(people);
       const g = any(games.slice(-4));
       if (!g || int(5) === 0) {

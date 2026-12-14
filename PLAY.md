@@ -86,11 +86,45 @@ git archive --format=zip --prefix=open-trade-protocol/ -o ../open-trade-protocol
 
 Send them `open-trade-protocol.zip`. They unzip it, open a terminal in the folder and start at step 1.
 
-## The website (free play)
+## On your own computer, in the browser
+
+One command starts the website, a test chain, the contracts and a relay. Everything stays on your computer, needs no wallet and no test ETH, and is forgotten when you stop it.
+
+```bash
+npm run local
+```
+
+Wait for `Open http://127.0.0.1:8088/`. Open that address in **two different browsers**, for example Chrome and Firefox. Two windows of the same browser would be the same player.
+
+| | Browser 1: the poster | Browser 2: the taker |
+|---|---|---|
+| 1 | Press **Test money**, then **Post a move** | Press **Test money** |
+| 2 | Choose a move, then **Post paper** (or your move) | |
+| 3 | A light window opens: the test wallet. Choose **Player 1** | |
+| 4 | **Back up with my wallet**, then **Sign** twice | |
+| 5 | **Approve**. The page says "Posted" | The challenge appears. Press **Take** |
+| 6 | | Read the two steps, press **Claim for 0.001**, choose **Player 2**, then **Approve** |
+| 7 | | Wait for "Send your move" and the countdown. Choose a move, **Send rock**, **Approve** |
+| 8 | The page changes to "Reveal now". Press **Reveal paper**, then **Approve** | Wait |
+| 9 | See the result. **Collect** if you won or drew | See the result. **Collect** if you won or drew |
+
+Things worth trying:
+
+- **Close the taker's tab after step 6** and open the address again. It opens on "Send your move" with the countdown still running.
+- **Lose the move on the way:** in step 7 choose "Approve, but lose it on the way". After 15 seconds the page says the move has not arrived and offers to send it again.
+- **Close the poster's tab after step 5**, let the taker move, then open it again. It opens on "Reveal now".
+- **Let time pass:** press the orange button at the top (P1, P2 or Tools). "25 minutes later" turns the taker's countdown red. Once more and the time is up.
+- **Say no** in the wallet window at any step.
+
+The light window and the orange button are only for testing. They are not part of the website.
+
+`Ctrl+C` stops everything. If a port is in use, stop the other `npm run local` or `npm run chain` first. `npm run web` may keep running.
+
+## The website with public relays (free play)
 
 Runs on your computer only. Nothing is published.
 
 1. `npm run web`, then open http://127.0.0.1:8080/ in two different browsers.
 2. Press **Find an opponent** in both, or **Invite a friend** in one and open the link in the other.
 
-The messages go over five public Nostr relays, listed in `web/js/config.js`. `npm run test:web` runs the website's tests with relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen; the test money, stats, leaders and vote pictures show made-up data.
+The messages go over five public Nostr relays, listed in `web/js/config.js`. Test money, stats, leaders and vote stay closed there until the new contracts are on the test network. `npm run test:web` runs the website's tests with a chain and relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen, with made-up data.

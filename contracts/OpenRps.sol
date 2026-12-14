@@ -5,13 +5,14 @@ import "./TradeCore.sol";
 /// Rock paper scissors on an open board. Moves: 1 rock, 2 paper, 3 scissors.
 ///  1. The poster pays a stake and a 10% deposit and stores a fingerprint of a hidden move.
 ///  2. Anyone pays the same stake to claim the seat. The claim shows no move, so the poster learns nothing by seeing it.
-///  3. The taker sends the move within 5 minutes, or the poster gets everything.
+///  3. The taker sends the move within 30 minutes, or the poster gets everything.
 ///  4. The poster reveals within the window, or the taker gets everything.
 contract OpenRps is IOpenRulebook {
     struct Game {
         address taker;
         uint32 window;          // seconds the poster has to reveal
         uint8 move;             // the taker's; 0 until it is sent
+        uint8 shown;            // the poster's once revealed; 4 if a player missed the deadline
         uint64 due;             // the taker's deadline first, then the poster's
         uint64 claimedIn;       // block of the claim
         uint64 postedIn;        // block of the post, where its event can be found
@@ -28,13 +29,14 @@ contract OpenRps is IOpenRulebook {
         uint32 window;
         uint64 takeBy;
         uint8 move;
+        uint8 shown;
         uint64 due;
         uint64 postedIn;
         bytes32 fingerprint;
     }
 
     uint256 public constant MIN_STAKE = 0.0001 ether;
-    uint256 public constant MOVE_TIME = 5 minutes;
+    uint256 public constant MOVE_TIME = 30 minutes;
 
     TradeCore public immutable core;
     mapping(uint256 => Game) private games;
@@ -110,6 +112,7 @@ contract OpenRps is IOpenRulebook {
         require(fingerprint(t.parties[0], g.window, move, secret) == g.fingerprint, "does not fit");
         uint256 result = (move + 3 - g.move) % 3; // 0 draw, 1 the poster wins, 2 the taker wins
         uint256 stake = t.amounts[1];
+        g.shown = move;
         emit Revealed(id, move);
         _split(id, result == 0 ? stake : result == 1 ? 0 : 2 * stake, t.pot);
     }
@@ -120,6 +123,7 @@ contract OpenRps is IOpenRulebook {
         require(g.taker != address(0) && block.timestamp > g.due, "not yet");
         require(core.isActive(id), "not active");
         TradeCore.Trade memory t = core.info(id);
+        g.shown = 4;
         emit Missed(id, g.move == 0 ? g.taker : t.parties[0]);
         _split(id, g.move == 0 ? 0 : t.pot, t.pot);
     }
@@ -134,7 +138,7 @@ contract OpenRps is IOpenRulebook {
             Game storage g = games[--id];
             if (g.fingerprint == 0) continue; // another kind of trade
             TradeCore.Trade memory t = core.info(id);
-            list[found++] = Entry(id, t.state, t.parties[0], t.parties[1], t.amounts[1], g.window, t.fundBy, g.move, g.due, g.postedIn, g.fingerprint);
+            list[found++] = Entry(id, t.state, t.parties[0], t.parties[1], t.amounts[1], g.window, t.fundBy, g.move, g.shown, g.due, g.postedIn, g.fingerprint);
         }
         assembly { mstore(list, found) }
     }

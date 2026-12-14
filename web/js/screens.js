@@ -6,8 +6,15 @@ export const NAMES = { rock: "Rock", paper: "Paper", scissors: "Scissors" };
 const BEATS = { rock: "Rock breaks scissors", paper: "Paper wraps rock", scissors: "Scissors cut paper" };
 
 export const button = (act, text, kind = "") => `<button type="button" class="button ${kind}" data-act="${act}">${text}</button>`;
-/** Seconds left until `until`, kept up to date by the page without drawing the screen again. */
-export const clock = (until) => `<span class="clock" data-until="${Number(until)}"></span>`;
+/** Time left until `until`, kept up to date by the page without drawing the screen again. */
+export const clock = (until, long = false) => `<span class="clock" data-until="${Number(until)}"${long ? " data-long" : ""}></span>`;
+/** 23 h 41 min, or 28:05 in the last hour. */
+export function timeLeft(seconds, long) {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (!long) return String(s);
+  const [h, m] = [Math.floor(s / 3600), Math.floor((s % 3600) / 60)];
+  return h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : h ? `${h} h ${m} min` : `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
 export const actions = (...buttons) => `<div class="actions">${buttons.join("")}</div>`;
 export const words = (title, text = "") => `<div class="words"><h1 tabindex="-1">${title}</h1>${text ? `<p>${text}</p>` : ""}</div>`;
 export const disc = (move, kind = "", name = "") => `<figure class="disc ${kind}">
@@ -22,6 +29,11 @@ export const tabs = (now, alert = false) => Object.entries(TABS).map(([id, name]
 export const modes = (now) => `<div class="modes" role="group" aria-label="Kind of game">${
   [["free", "Free"], ["money", "Test money"]].map(([id, name]) =>
     `<button type="button" data-act="mode" data-mode="${id}" aria-pressed="${id === now}">${name}</button>`).join("")}</div>`;
+
+/** Takes the place of the switch above, on every tab, while something must not be missed. */
+export const ALERTS = { move: "Send your move", reveal: "Reveal now", claiming: "Claim on its way" };
+export const alertBar = ({ is, until, more = 0 }) => `<button type="button" class="alert" data-act="alert"><b>${ALERTS[is]}</b>${until ? ` ${clock(until, true)}` : ""}${
+  more ? `<span class="count">+${more}</span>` : ""}<span class="go">Open</span></button>`;
 
 /** One line about the connection, or nothing when all is well. */
 export function notice({ connected, everConnected, clockWrong }) {
@@ -101,7 +113,7 @@ export const visit = ({ tally, history }) => `<h2>This visit</h2>
 
 export const later = (title, text) => `<section class="stage later">${disc(null, "quiet")}${words(title, text)}</section>`;
 export const LATER = {
-  money: ["Not open yet", "Here you'll post a hidden move with a test-money stake, or take someone else's. Nothing on this tab works today."],
+  money: ["Not open yet", "Here you'll post a hidden move with a test-money stake, or take someone else's. The contracts aren't on the test network yet."],
   stats: ["No stats yet", "Games, stakes and payouts will be read straight from the test network."],
   leaders: ["No ranking yet", "It will list staked games only. Free games never count."],
   vote: ["No vote yet", "A yes or no question about the idea opens here later."],
@@ -109,8 +121,9 @@ export const LATER = {
 
 export const help = `<h2 id="help-title" tabindex="-1">Good to know</h2><ul>
   <li><b>Moves are hidden, then checked.</b> Nobody can change a move after seeing yours.</li>
-  <li><b>There is no referee.</b> Someone about to lose can leave. That round just doesn't count.</li>
+  <li><b>Free games have no referee.</b> Someone about to lose can leave. That round just doesn't count.</li>
+  <li><b>Test money follows deadlines.</b> Whoever misses one loses what they put in. Nobody can make an exception.</li>
   <li><b>Player numbers are rough.</b> Anyone can fake them.</li>
-  <li><b>Public relays carry the messages.</b> They can see your IP address, as any website can. The other player can't.</li>
+  <li><b>Public relays and a network server</b> see your IP address, as any website does. The other player doesn't.</li>
   <li><b>Test network only.</b> No real money anywhere.</li></ul>
   <form method="dialog"><button class="button strong">Got it</button></form>`;

@@ -4,7 +4,7 @@ import { after, afterEach, before, describe, it } from "node:test";
 import { serve } from "../scripts/serve-web.js";
 import { RELAYS } from "../web/js/config.js";
 import { chrome, firefox } from "./browser.js";
-import { startRelay } from "./relay.js";
+import { startRelay } from "../scripts/local/relay.js";
 
 const pick = (p, move) => p.click(`[data-move=${move}]`);
 const title = (p, text) => p.until(`document.querySelector("#stage h1")?.textContent.includes(${JSON.stringify(text)})`, 20_000);

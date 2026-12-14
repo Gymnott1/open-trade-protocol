@@ -1,0 +1,11 @@
+/* Looks different from the website on purpose: this is not part of it. */
+dialog { margin: auto auto 1rem; width: min(24rem, calc(100vw - 1.5rem)); border: 2px solid #f5a623; border-radius: 14px; background: #fffaf0; color: #1d1a14; padding: 1rem; font: 1rem/1.4 system-ui, sans-serif; }
+dialog::backdrop { background: #0009; }
+p, h2, pre { margin: 0 0 .8rem; }
+h2 { font-size: 1.15rem; }
+.name { font-weight: 700; } .name span { font-weight: 400; color: #6b5b3a; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .82rem/1.4 ui-monospace, monospace; background: #f3e9d5; padding: .6rem; border-radius: 8px; max-height: 40vh; overflow: auto; }
+div { display: grid; gap: .5rem; }
+button { min-height: 44px; border-radius: 10px; border: 1px solid #c9b78f; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+button:first-child { background: #1d1a14; color: #fff; border-color: #1d1a14; }
+button:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }

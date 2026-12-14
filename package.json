@@ -16,6 +16,7 @@
     "verify:testnet": "node scripts/verify.js",
     "game:testnet": "node scripts/testnet-game.js",
     "web": "node scripts/serve-web.js",
+    "local": "hardhat compile --quiet && node scripts/local.js",
     "test:web": "node --test --test-concurrency=1 \"web-test/*.test.js\""
   },
   "devDependencies": {

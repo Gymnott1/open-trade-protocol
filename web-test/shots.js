@@ -54,6 +54,7 @@ export async function shots({ folder, only = "", sizes = SIZES, log = console.lo
       await open(name);
       for (const [w, h] of sizes) {
         await p.size(w, h, w < 700 ? 2 : 1);
+        await p.run("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))"); // the page draws again after a new size
         const bad = await p.run(CHECK);
         checked++;
         if (bad.length) { problems.push(`${name} ${w}x${h}: ${bad.join("; ")}`); log(problems.at(-1)); }

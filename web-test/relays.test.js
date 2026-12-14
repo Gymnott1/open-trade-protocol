@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { Relays } from "../web/js/relays.js";
 import { newKey, publicKey, randomHex, sign } from "../web/js/protocol.js";
-import { startRelay } from "./relay.js";
+import { startRelay } from "../scripts/local/relay.js";
 
-const open = [];
-const relay = async (options) => { const r = await startRelay(options); open.push(() => r.stop()); return r; };
+const open = [], running = [];
+const relay = async (options) => { const r = await startRelay(options); running.push(r); open.push(() => r.stop()); return r; };
 const until = async (test, ms = 6000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) if (test()) return;
   assert.fail(`waited too long for ${test}`);
@@ -18,6 +18,8 @@ const client = async (urls, wait = urls.length) => {
   c.net = new Relays({ urls, me: c.me, onMessage: (m) => c.got.push(m) });
   open.push(() => c.net.close());
   await until(() => c.net.connected >= wait);
+  // Connected is not yet subscribed: wait until every relay knows what this client wants to hear.
+  await until(() => running.filter((r) => urls.includes(r.url)).every((r) => [...r.clients.values()].every(Boolean)));
   return c;
 };
 afterEach(async () => { for (const stop of open.splice(0).reverse()) await stop(); });

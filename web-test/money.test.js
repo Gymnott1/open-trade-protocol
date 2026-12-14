@@ -1,0 +1,496 @@
+// The money part of the website without a screen, against the real contracts on a chain on this computer. Run: npm run test:web
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import { ethers } from "ethers";
+import { startChain } from "../scripts/local/chain.js";
+import { Chain, STATE } from "../web/js/chain.js";
+import { LATE, Money, shares, status } from "../web/js/money.js";
+
+const E = ethers.parseEther;
+const S = E("0.001"), D = S / 10n, HOUR = 3600, WINDOW = 4 * HOUR;
+let local;
+
+/** A wallet as a website sees it. `mode`: send, refuse, drop (says sent, sends nothing) or hold (signs, does not send). */
+class Wallet {
+  constructor(signer) { Object.assign(this, { signer, mode: "send", asked: [], held: new Map() }); }
+  async request({ method, params = [] }) {
+    this.asked.push(method);
+    if (method === "eth_sendTransaction") {
+      if (this.mode === "refuse") throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+      if (this.mode === "drop") return ethers.hexlify(ethers.randomBytes(32));
+      if (this.mode === "hold") {
+        const { gas, from, chainId, ...t } = params[0];
+        const raw = await this.signer.signTransaction(await this.signer.populateTransaction({ ...t, gasLimit: gas }));
+        const tx = ethers.Transaction.from(raw);
+        const q = (x) => ethers.toQuantity(x);
+        this.held.set(tx.hash, { hash: tx.hash, type: q(tx.type), chainId: q(tx.chainId), nonce: q(tx.nonce), maxFeePerGas: q(tx.maxFeePerGas), maxPriorityFeePerGas: q(tx.maxPriorityFeePerGas),
+          gas: q(tx.gasLimit), to: tx.to, value: q(tx.value), input: tx.data, accessList: [], yParity: q(tx.signature.yParity), r: q(tx.signature.r), s: q(tx.signature.s), blockNumber: null });
+        return tx.hash;
+      }
+      const { gas, chainId, from, ...t } = params[0];
+      return (await this.signer.sendTransaction({ ...t, gasLimit: gas })).hash;
+    }
+    if (method === "personal_sign") {
+      if (this.mode === "refuse") throw Object.assign(new Error("no"), { code: 4001 });
+      return this.random ? ethers.hexlify(ethers.randomBytes(65)) : this.signer.signMessage(ethers.getBytes(params[0]));
+    }
+    if (method === "eth_getTransactionByHash" && (this.held.has(params[0]) || this.mode === "drop")) return this.held.get(params[0]) ?? null;
+    return local.rpc.send(method, params);
+  }
+}
+
+const memory = () => { const kept = new Map(); return { get: (k) => kept.get(k) ?? null, set: (k, v) => kept.set(k, v) }; };
+/** A player with a browser: wallet, saved data and engine. `open()` is a reload or a new tab. */
+async function player({ money = "1", store = memory(), fetch } = {}) {
+  const key = ethers.Wallet.createRandom().connect(local.rpc);
+  await local.rpc.send("hardhat_setBalance", [key.address, ethers.toQuantity(E(money))]);
+  const p = { address: key.address.toLowerCase(), wallet: new Wallet(key), store, time: 0 };
+  p.open = async (connected = true) => {
+    const chain = new Chain({ ...local.deployment, clock: () => Date.now() / 1000 + p.time, ...(fetch ? { fetch } : {}) });
+    p.m = new Money({ chain, store, pause: async () => {} });
+    if (connected) await p.m.use(key.address, p.wallet, "test");
+    await p.m.readBoard();
+    await p.m.look();
+    return p.m;
+  };
+  await p.open();
+  return p;
+}
+const game = (p, id) => p.m.games.get(id);
+const see = async (...ps) => { for (const p of ps) { await p.m.readBoard(); await p.m.look(); } };
+async function post(p, move = "rock", { stake = S, window = WINDOW } = {}) {
+  if (!p.m.backup) p.m.backupWithCode();
+  await p.m.post(move, stake, window);
+  await p.m.look();
+  return p.m.posted.id;
+}
+async function claim(p, id) {
+  await see(p);
+  await p.m.claim(game(p, id));
+  await local.mine();
+  await p.m.look();
+}
+const is = (p, id) => p.m.mine().find((g) => g.id === id)?.is;
+
+describe("Test money without a screen", () => {
+  before(async () => { local = await startChain({ seconds: 0 }); });
+  after(() => local.stop());
+
+  it("all nine games: both sides see the right result, and it equals what the contract paid", async () => {
+    const [a, b] = [await player(), await player()];
+    const wins = { rock: "scissors", paper: "rock", scissors: "paper" };
+    for (const mine of Object.keys(wins)) for (const theirs of Object.keys(wins)) {
+      const before = [a.m.credit, b.m.credit];
+      const id = await post(a, mine);
+      assert.equal(is(a, id), "open");
+      await claim(b, id);
+      assert.equal(is(b, id), "move");
+      await a.m.look();
+      assert.equal(is(a, id), "claimed");
+      await b.m.play(id, theirs);
+      assert.equal(is(b, id), "wait");
+      await a.m.look();
+      assert.equal(is(a, id), "reveal");
+      await a.m.reveal(game(a, id));
+      await b.m.look();
+      const [x, y] = mine === theirs ? ["draw", "draw"] : wins[mine] === theirs ? ["win", "lose"] : ["lose", "win"];
+      assert.deepEqual([is(a, id), is(b, id)], [x, y], `${mine} ${theirs}`);
+      const got = shares(game(a, id));
+      assert.deepEqual([a.m.credit - before[0], b.m.credit - before[1]], [got.poster, got.taker]);
+    }
+    assert.equal(a.m.jobs.size + b.m.jobs.size, 0);
+    const [pa, pb] = [a, b].map((p) => a.m.leaders().find((l) => l.who === p.address));
+    assert.deepEqual([pa.games, pa.wins, pa.net, pb.wins, pb.net], [9, 3, 0n, 3, 0n]);
+    await a.m.collect();
+    await a.m.look();
+    assert.equal(a.m.credit, 0n);
+  });
+
+  describe("the taker's second step", () => {
+    it("is asked for only when the claim is in a block, and one block later", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await see(b);
+      await local.rpc.send("evm_setAutomine", [false]);
+      try {
+        await b.m.claim(game(b, id));
+        assert.deepEqual([b.m.jobs.get(`claim:${id}`).step, b.m.urgent().length], ["sent", 0]); // waiting: no move asked for
+        await local.mine();
+        await b.m.look();
+        assert.ok(b.m.jobs.has(`claim:${id}`), "in the block of the claim the contract would refuse the move");
+        await local.mine();
+        await b.m.look();
+        assert.equal(b.m.jobs.size, 0);
+        assert.deepEqual(b.m.urgent().map((g) => [g.id, g.is]), [[id, "move"]]);
+        assert.ok(Math.abs(b.m.urgent()[0].until - b.m.chain.now() - 1800) < 10);
+      } finally { await local.rpc.send("evm_setAutomine", [true]); }
+    });
+
+    it("comes back after a closed tab: during the claim, after it, and before the wallet is unlocked", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await see(b);
+      await local.rpc.send("evm_setAutomine", [false]);
+      try {
+        await b.m.claim(game(b, id));
+        await b.open(); // closed and opened while the claim is on its way
+        assert.equal(b.m.jobs.get(`claim:${id}`)?.step, "sent");
+        await local.mine();
+        await local.mine();
+        await b.open(false); // opened again, the wallet is locked
+        assert.equal(b.m.provider, null);
+        assert.deepEqual(b.m.urgent().map((g) => g.id), [id]);
+      } finally { await local.rpc.send("evm_setAutomine", [true]); }
+      await b.m.play(id, "paper");
+      assert.equal(b.m.jobs.get(`move:${id}`).why, "locked");
+      await b.open();
+      await b.m.play(id, "paper");
+      assert.equal(is(b, id), "wait");
+    });
+
+    it("a move that is dropped on the way: says so after 15 seconds, and sending again works", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      b.wallet.mode = "drop";
+      await b.m.play(id, "paper");
+      const job = () => b.m.jobs.get(`move:${id}`);
+      assert.equal(job().step, "sent");
+      b.time = LATE + 1;
+      await b.m.look();
+      assert.deepEqual([job().step, job().ours], ["late", false]); // the wallet's provider does not hand it over
+      await b.open(); // still known after a reload
+      assert.deepEqual([job().step, job().move, is(b, id)], ["late", "paper", "move"]);
+      b.wallet.mode = "send";
+      await b.m.again(`move:${id}`);
+      assert.equal(is(b, id), "wait");
+      assert.equal(b.m.jobs.size, 0);
+    });
+
+    it("a move the wallet's provider holds back, but does show, goes out through our own connection by itself", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      b.wallet.mode = "hold";
+      await b.m.play(id, "paper");
+      assert.equal(is(b, id), "move");
+      b.time = 6;
+      await b.m.look(); // hands it over
+      await b.m.look();
+      assert.equal(is(b, id), "wait");
+      assert.equal(b.wallet.asked.filter((m) => m === "eth_sendTransaction").length, 2); // claim and move: not asked again
+    });
+
+    it("the first and the second sending both arrive: only one counts", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      await local.rpc.send("evm_setAutomine", [false]);
+      try {
+        await b.m.play(id, "paper");
+        await b.m.again(`move:${id}`);
+        await local.mine();
+      } finally { await local.rpc.send("evm_setAutomine", [true]); }
+      await b.m.look();
+      assert.deepEqual([is(b, id), game(b, id).move, b.m.jobs.size], ["wait", 2, 0]);
+    });
+
+    it("saying no in the wallet leaves the choice open, with the same deadline", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      const { until } = b.m.urgent()[0];
+      b.wallet.mode = "refuse";
+      await b.m.play(id, "rock");
+      assert.equal(b.m.jobs.get(`move:${id}`).why, "refused");
+      assert.equal(b.m.urgent()[0].until, until);
+      b.wallet.mode = "send";
+      await b.m.play(id, "scissors");
+      assert.deepEqual([is(b, id), game(b, id).move], ["wait", 3]);
+    });
+
+    it("changing to another account in the wallet does not hide it, also after a closed tab", async () => {
+      const [a, b, other] = [await player(), await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      await b.m.use(other.address, other.wallet, "test");
+      const due = (m) => m.urgent().map((g) => [g.id, g.is, g.account]);
+      assert.deepEqual(due(b.m), [[id, "move", b.address]]);
+      assert.equal(b.m.mine().length, 0);
+      await b.open(false);
+      assert.equal(b.m.me, other.address);
+      assert.deepEqual(due(b.m), [[id, "move", b.address]]);
+    });
+
+    it("missing it costs the stake: the poster gets everything without revealing", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      await local.skip(1801);
+      await see(a, b);
+      assert.deepEqual([is(a, id), is(b, id), b.m.urgent().length], ["pot", "toolate", 0]);
+      await a.m.finish(id);
+      await b.m.look();
+      assert.deepEqual([is(a, id), is(b, id), a.m.credit], ["missed-win", "missed-lose", 2n * S + D]);
+    });
+  });
+
+  describe("fees are checked before the claim", () => {
+    it("the stake alone is not enough, and nothing is sent", async () => {
+      const b = await player({ money: "0.001" });
+      const r = await b.m.afford(S, "claim", "move");
+      assert.deepEqual([r.ok, r.short], [false, r.fees]);
+      assert.ok(!b.wallet.asked.includes("eth_sendTransaction"));
+    });
+
+    it("whoever passes the check can really pay for both steps, at today's fee and at five times as much", async () => {
+      for (const times of [1n, 5n]) {
+        const a = await player();
+        const id = await post(a);
+        const b = await player();
+        await see(b);
+        const { need } = await b.m.afford(S, "claim", "move");
+        await local.rpc.send("hardhat_setBalance", [b.address, ethers.toQuantity(need)]);
+        assert.equal((await b.m.afford(S, "claim", "move")).ok, true);
+        const base = BigInt((await local.rpc.send("eth_getBlockByNumber", ["latest", false])).baseFeePerGas);
+        await claim(b, id);
+        if (times > 1n) await local.rpc.send("hardhat_setNextBlockBaseFeePerGas", [ethers.toQuantity(base * times)]);
+        await b.m.play(id, "paper");
+        assert.equal(is(b, id), "wait", `fee times ${times}`);
+      }
+    });
+  });
+
+  describe("the poster comes back", () => {
+    it("an empty page shows the reveal at once, with its deadline, before the wallet is unlocked", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a, "scissors");
+      await claim(b, id);
+      await b.m.play(id, "paper");
+      const m = await a.open(false);
+      assert.deepEqual(m.urgent().map((g) => [g.id, g.is, g.own]), [[id, "reveal", true]]);
+      assert.equal(m.hidden(game(a, id)).move, "scissors");
+      await a.open();
+      await a.m.reveal(game(a, id));
+      assert.equal(is(a, id), "win");
+    });
+
+    it("never sends the secret before the taker's move is on the chain", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      const sent = () => a.wallet.asked.filter((m) => m === "eth_sendTransaction").length;
+      const n = sent();
+      await a.m.reveal({ ...game(a, id), move: 1 });
+      assert.deepEqual([a.m.jobs.get(`reveal:${id}`).why, sent()], ["early", n]);
+      // Our own connection lies and says there is a move: the wallet's connection disagrees, so still nothing is sent.
+      const real = a.m.chain.fetch;
+      const { Chain: C } = await import("../web/js/chain.js");
+      const was = C.games;
+      let first = true;
+      C.games = (x) => was(x).map((g) => (first ? ((first = false), { ...g, move: 1 }) : g));
+      try { await a.m.reveal(game(a, id)); } finally { C.games = was; a.m.chain.fetch = real; }
+      assert.deepEqual([a.m.jobs.get(`reveal:${id}`).why, sent()], ["early", n]);
+    });
+
+    it("late: the taker collects, the poster sees what happened", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      await b.m.play(id, "rock");
+      await local.skip(WINDOW + 1);
+      await see(a, b);
+      assert.deepEqual([is(a, id), is(b, id)], ["slept", "pot"]);
+      await b.m.finish(id);
+      await a.m.look();
+      assert.deepEqual([is(a, id), is(b, id), b.m.credit], ["missed-lose", "missed-win", 2n * S + D]);
+    });
+  });
+
+  describe("the hidden move on another device", () => {
+    const elsewhere = async (a) => { a.m = new Money({ chain: new Chain(local.deployment), store: memory(), pause: async () => {} }); await a.m.use(a.address, a.wallet, "test"); await see(a); };
+
+    it("the same wallet gets it back with a signature", async () => {
+      const a = await player();
+      assert.equal((await a.m.backupWithWallet()).kind, "wallet");
+      const id = await post(a, "paper");
+      await elsewhere(a);
+      assert.equal(a.m.hidden(game(a, id)), null);
+      assert.equal(await a.m.restoreWithWallet(game(a, id)), true);
+      assert.equal(a.m.hidden(game(a, id)).move, "paper");
+    });
+
+    it("a wallet that signs differently each time is noticed, and a backup code is used instead", async () => {
+      const a = await player();
+      a.wallet.random = true;
+      const { kind, key } = await a.m.backupWithWallet();
+      assert.equal(kind, "code");
+      const id = await post(a, "scissors");
+      await elsewhere(a);
+      assert.equal(await a.m.restoreWithWallet(game(a, id)), false);
+      assert.equal(await a.m.restore(game(a, id), `0x${"1".repeat(64)}`), false);
+      assert.equal(await a.m.restore(game(a, id), "hello"), false);
+      assert.equal(await a.m.restore(game(a, id), key), true);
+      assert.equal(a.m.hidden(game(a, id)).move, "scissors");
+    });
+
+    it("a second tab that was open all along does not wipe out a hidden move", async () => {
+      const a = await player();
+      const tab = new Money({ chain: new Chain(local.deployment), store: a.store, pause: async () => {} });
+      await tab.use(a.address, a.wallet, "test");
+      const id = await post(a, "scissors");
+      tab.keep(); // the older tab saves something of its own
+      await a.open();
+      assert.equal(a.m.hidden(game(a, id))?.move, "scissors");
+      await see(a);
+      await tab.readBoard();
+      assert.equal(tab.hidden(tab.games.get(id))?.move, "scissors"); // and it can reveal too
+      assert.equal(tab.backup.key, a.m.backup.key);
+    });
+
+    it("nothing is posted when the browser keeps nothing", async () => {
+      const a = await player({ store: { get: () => null, set: () => {} } });
+      a.m.backupWithCode();
+      await assert.rejects(a.m.post("rock", S, WINDOW), { why: "storage" });
+      assert.ok(!a.wallet.asked.includes("eth_sendTransaction"));
+    });
+
+    it("two posts never share a secret, and nothing the chain shows gives the move away", async () => {
+      const a = await player();
+      const [x, y] = [await post(a, "rock"), await post(a, "rock")];
+      const [p, q] = [x, y].map((id) => a.m.hidden(game(a, id)).secret);
+      assert.notEqual(p, q);
+      const label = await a.m.chain.label(game(a, x));
+      for (const guess of [label, ethers.ZeroHash]) for (const move of [1, 2, 3])
+        assert.notEqual(a.m.chain.fingerprint(a.address, WINDOW, move, guess), game(a, x).fingerprint);
+    });
+  });
+
+  describe("the board", () => {
+    it("shows open ones only, newest first, filtered by stake, and three of each wallet at most", async () => {
+      const [a, b, c] = [await player(), await player(), await player()];
+      const ids = [];
+      for (const [p, stake] of [[a, S], [a, S], [b, E("0.01")], [a, S], [a, S], [b, S]]) ids.push(await post(p, "rock", { stake }));
+      await a.m.cancel(ids[4]);
+      await see(c);
+      const shown = (stake) => c.m.open(stake).map((g) => g.id).filter((id) => ids.includes(id));
+      assert.deepEqual(shown(), [5, 3, 2, 1, 0].map((i) => ids[i]));
+      assert.deepEqual(shown(E("0.01")), [ids[2]]);
+      const more = [await post(a), await post(a)];
+      await see(c);
+      assert.deepEqual(c.m.open().filter((g) => g.poster === a.address).map((g) => g.id), [more[1], more[0], ids[3]]);
+      await local.skip(WINDOW + 1);
+      await see(c, a);
+      assert.equal(c.m.open().filter((g) => g.window === WINDOW).length, 0);
+      assert.equal(is(a, ids[0]), "unwanted");
+    });
+
+    it("someone was faster, or it was taken back: says which, and the stake is still there", async () => {
+      const [a, b, c] = [await player(), await player(), await player()];
+      const [x, y] = [await post(a), await post(a)];
+      await see(b, c);
+      await claim(b, x);
+      await a.m.cancel(y);
+      for (const [id, why] of [[x, "faster"], [y, "withdrawn"]]) {
+        await c.m.claim(game(c, id));
+        assert.equal(c.m.jobs.get(`claim:${id}`).why, why);
+        assert.ok(!c.wallet.asked.includes("eth_sendTransaction")); // known before the wallet was asked
+      }
+      // The same, but it happens while the wallet window is open.
+      const z = await post(a);
+      await see(c);
+      const ask = c.wallet.request.bind(c.wallet);
+      c.wallet.request = async (q) => { if (q.method === "eth_sendTransaction") await a.m.cancel(z); return ask(q); };
+      await c.m.claim(game(c, z));
+      assert.equal(c.m.jobs.get(`claim:${z}`).why, "withdrawn");
+      assert.ok(await local.rpc.getBalance(c.address) > E("0.99"));
+    });
+
+    it("reads 230 challenges in pages, and numbers add up", async () => {
+      const a = await player({ money: "10" });
+      a.m.backupWithCode();
+      const chain = a.m.chain;
+      const label = ethers.ZeroHash;
+      for (let i = 0; i < 230; i++) {
+        const { gas, ...t } = chain.post(S, WINDOW, ethers.hexlify(ethers.randomBytes(32)), label);
+        await a.wallet.signer.sendTransaction({ ...t, gasLimit: gas, nonce: i });
+      }
+      const c = await player();
+      for (let i = 0; i < 100 && !c.m.complete; i++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(c.m.complete, true);
+      const last = Number(await local.contract("TradeCore", local.deployment.core, local.rpc).nextId()) - 1;
+      assert.equal(c.m.games.size, last);
+      assert.equal(c.m.open().filter((g) => g.poster === a.address).length, 3);
+      assert.ok(c.m.stats().open >= 230);
+      const held = await local.rpc.getBalance(local.deployment.core);
+      let credits = 0n;
+      const core = local.contract("TradeCore", local.deployment.core, local.rpc);
+      for (const who of new Set([...c.m.games.values()].flatMap((g) => [g.poster, g.taker]).filter(Boolean))) credits += await core.balances(who);
+      assert.equal(c.m.stats().locked + credits, held, "what the site calls locked, plus what is ready to collect, is all the money in the contract");
+    });
+  });
+
+  it("nobody wins or loses more than was paid in: all nets together are zero", async () => {
+    const c = await player();
+    for (let i = 0; i < 100 && !c.m.complete; i++) await new Promise((r) => setTimeout(r, 50));
+    const all = c.m.leaders();
+    assert.ok(all.length >= 8);
+    assert.equal(all.reduce((sum, p) => sum + p.net, 0n), 0n);
+    assert.deepEqual(all.map((p) => p.rank), all.map((_, i) => i + 1));
+    assert.ok(all.every((p, i) => !i || all[i - 1].net >= p.net));
+    assert.equal(c.m.stats().finished * 2, all.reduce((sum, p) => sum + p.games, 0));
+  });
+
+  describe("a connection that fails or lies", () => {
+    it("asks the next server, and says when none answers", async () => {
+      const broken = new Set();
+      const chain = new Chain({ ...local.deployment, rpcs: ["http://127.0.0.1:1", local.url], fetch: (u, o) => (broken.has(u) ? Promise.reject(new Error("down")) : fetch(u, o)) });
+      const m = new Money({ chain, store: memory(), pause: async () => {} });
+      await m.readBoard();
+      assert.deepEqual([m.loaded, m.problem], [true, null]);
+      broken.add(local.url);
+      assert.equal(await m.look(), false);
+      assert.ok(m.problem);
+      broken.clear();
+      assert.equal(await m.look(), true);
+      assert.equal(m.problem, null);
+    });
+
+    it("old answers are ignored, a chain that stands still is noticed, and its old time does not stretch a deadline", () => {
+      let t = 1000;
+      const chain = new Chain({ ...local.deployment, clock: () => t });
+      const block = (number, timestamp) => chain.seen({ number: `0x${number.toString(16)}`, timestamp: `0x${timestamp.toString(16)}` });
+      assert.equal(block(50, 400), true); // the newest block is ten minutes old
+      assert.equal(chain.now(), 1000);
+      assert.equal(block(49, 1000), false);
+      t = 1061;
+      block(50, 400);
+      assert.equal(chain.stopped, true);
+      block(51, 1060);
+      assert.deepEqual([chain.stopped, chain.now()], [false, 1061]);
+      t = 2000;
+      block(52, 1000); // this device's clock is 1000 seconds fast
+      assert.equal(chain.now(), 1000);
+    });
+
+    it("a deadline is seen the same way as in the contract: the last second still counts", () => {
+      const g = { state: STATE.ACTIVE, poster: "a", taker: "b", move: 0, due: 100 };
+      assert.deepEqual([status(g, "b", 100).is, status(g, "b", 101).is, status(g, "a", 100).is, status(g, "a", 101).is], ["move", "toolate", "claimed", "pot"]);
+      const h = { ...g, move: 2 };
+      assert.deepEqual([status(h, "b", 100).is, status(h, "b", 101).is, status(h, "a", 100).is, status(h, "a", 101).is], ["wait", "pot", "reveal", "slept"]);
+    });
+  });
+
+  it("the wallet vote: once per wallet, and the question on the chain is the one on the page", async () => {
+    const a = await player();
+    await a.m.vote(true);
+    await a.m.look();
+    assert.deepEqual([a.m.voted, a.m.jobs.size], [true, 0]);
+    await a.m.readPoll();
+    assert.deepEqual(a.m.poll, { yes: 1, no: 0 });
+    await a.m.vote(false);
+    await a.m.look();
+    await a.m.readPoll();
+    assert.deepEqual(a.m.poll, { yes: 1, no: 0 });
+  });
+});

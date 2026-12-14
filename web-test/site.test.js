@@ -5,6 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { serve } from "../scripts/serve-web.js";
 import { RELAYS } from "../web/js/config.js";
+import deployment from "../web/js/deployment.js";
 import { isGenuine } from "../web/js/protocol.js";
 import { bytesToHex, schnorr } from "../web/vendor/noble.js";
 import { chrome } from "./browser.js";
@@ -30,6 +31,18 @@ describe("The website", () => {
       assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, name);
       if (name !== "js/config.js" && name !== "index.html") assert.doesNotMatch(text, /wss:\/\//, name);
     }
+  });
+
+  it("is closed for test money until the contracts are on the test network, and the local wallet is not part of it", async () => {
+    assert.equal(deployment, null);
+    const files = await readdir(WEB, { recursive: true });
+    for (const f of files.filter((x) => /\.(js|html)$/.test(x) && !x.startsWith("vendor"))) assert.doesNotMatch(await file(f), /Test tools|test-wallet|evm_|hardhat/i, f);
+  });
+
+  it("never asks for a wallet key, and says so where a code is entered", async () => {
+    const text = await file("js/money-screens.js");
+    assert.match(text, /Never enter a wallet key or secret phrase here/);
+    for (const f of await readdir(path.join(WEB, "js"))) assert.doesNotMatch(await file(`js/${f}`), /eth_sign\b|eth_signTypedData|signTransaction/, f);
   });
 
   it("text is readable: contrast of 4.5 or more everywhere", async () => {
@@ -59,14 +72,14 @@ describe("The website", () => {
   it("no screen scrolls or is cut off, at any of 15 sizes from 360x640", async () => {
     const { screens, checked, problems } = await shots({ log: () => {} });
     assert.deepEqual(problems, []);
-    assert.ok(screens >= 56 && checked >= 840, `${screens} ${checked}`);
+    assert.ok(screens >= 126 && checked >= 1890, `${screens} ${checked}`);
   });
 
   it("text of twice the size, or a smaller window, scrolls down but never sideways", async () => {
     const site = await serve({ extra: { "/gallery/": path.join(import.meta.dirname, "gallery") } });
     const p = await chrome();
     try {
-      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat"]) {
+      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat", "money-board-alert", "money-post", "money-move", "money-late-move", "money-mine", "vote-alert", "stats", "leaders"]) {
         for (const [w, h, text] of [[360, 640, 200], [320, 480, 100], [640, 360, 100]]) {
           await p.size(w, h);
           await p.go(`${site.url}gallery/?s=${name}`);

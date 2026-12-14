@@ -8,8 +8,9 @@ export const RELAYS = [
   "wss://relay.nostr.net",
 ];
 
-/** Tests on this computer may use relays on this computer, and nothing else. */
-export function relaysFor({ hostname, search }) {
+/** Tests on this computer may use relays on this computer, and nothing else. `own`: the relay of `npm run local`. */
+export function relaysFor({ hostname, search }, own) {
+  if (own) return own;
   if (hostname !== "127.0.0.1" && hostname !== "localhost") return RELAYS;
   const asked = new URLSearchParams(search).get("relays");
   if (!asked) return RELAYS;
