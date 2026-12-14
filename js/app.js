@@ -1,13 +1,21 @@
-// Joins the game, the relays and the screen.
+// Joins the games, the relays, the chain and the screen.
+import { Chain } from "./chain.js";
 import { RELAYS, relaysFor } from "./config.js";
+import deployment from "./deployment.js";
 import { FreePlay, PICK } from "./game.js";
+import { ICONS } from "./icons.js";
+import { Money } from "./money.js";
+import * as show from "./money-screens.js";
+import { MoneyView, voteKey } from "./money-view.js";
 import { Relays } from "./relays.js";
-import { LATER, free, help, later, modes, notice, tabs, visit } from "./screens.js";
+import { ALERTS, LATER, alertBar, button, free, help, later, modes, notice, tabs, timeLeft, visit } from "./screens.js";
+import { ballot, makeVote } from "./votes.js";
+import { Wallets } from "./wallet.js";
 
 const $ = (id) => document.getElementById(id);
 const now = () => Date.now() / 1000;
 const SAVED = "otp-free";
-const view = { tab: "play", mode: "free", copied: false, everConnected: false };
+const view = { tab: "play", mode: "free", copied: false, everConnected: false, leadPage: 1, voteKind: "free", cameAt: now(), acted: false };
 let net = null;
 let saved = null; // read before the game is made, because a new game replaces it
 try { saved = sessionStorage.getItem(SAVED); } catch { /* private window: a reload ends the game */ }
@@ -27,6 +35,33 @@ function alone(key) {
   });
 }
 
+// ---- test money: only where the contracts are known ----
+const urls = relaysFor(location, deployment?.relays);
+/** Stays in this browser. The name contains the contract, so another deployment starts with nothing. */
+const store = deployment && (() => {
+  const name = (n) => `otp-${deployment.chainId}-${deployment.board}-${deployment.run ?? ""}-${n}`;
+  return { get: (n) => { try { return localStorage.getItem(name(n)); } catch { return null; } }, set: (n, text) => { try { localStorage.setItem(name(n), text); } catch { /* post() notices this and refuses */ } } };
+})();
+const later1 = () => queueMicrotask(refresh);
+const money = deployment && new Money({ chain: new Chain(deployment), store, changed: later1 });
+const pages = money && new MoneyView({ money, wallets: new Wallets(), deployment, changed: later1, say: (text) => { $("say").textContent = text; },
+  goto: () => Object.assign(view, { tab: "play", mode: "money" }) });
+const ballots = { key: money && voteKey(store), free: null, at: 0, busy: false };
+
+async function countFree(vote = null) {
+  if (ballots.busy) return;
+  Object.assign(ballots, { busy: true, at: now() });
+  refresh();
+  try { ballots.free = await ballot({ urls, vote }); } finally { ballots.busy = false; }
+  refresh();
+}
+
+async function startMoney() {
+  await money.tick();
+  setTimeout(() => pages.reconnect().catch(() => {}), 300); // wallets announce themselves a moment after the page has loaded
+  setInterval(() => money.tick(!document.hidden), 1000);
+}
+
 async function start() {
   const fresh = game.secret;
   if (saved && game.restore(saved)) {
@@ -36,11 +71,12 @@ async function start() {
     if (!mine) { game.useKey(fresh); game.home(); }
   }
   if (!saved) await alone(game.me);
-  net = new Relays({ urls: relaysFor(location), me: game.me, lobby: true, onMessage: (m) => game.receive(m), onStatus: status });
+  net = new Relays({ urls, me: game.me, lobby: true, onMessage: (m) => game.receive(m), onStatus: status });
   openLink();
   game.setOpen(true);
   refresh();
   setInterval(tick, 500);
+  if (money) startMoney();
 }
 
 let connected = 0;
@@ -55,7 +91,7 @@ function openLink() {
 }
 
 const here = () => view.tab === "play";
-const inviteLink = () => `${location.origin}${location.pathname}${relaysFor(location) === RELAYS ? "" : location.search}#${game.link}`;
+const inviteLink = () => `${location.origin}${location.pathname}${urls === RELAYS || deployment?.relays ? "" : location.search}#${game.link}`;
 
 function freeState() {
   const g = game.game;
@@ -76,13 +112,13 @@ function put(id, html, state = "") {
   if (shown[id]?.html === html) return false;
   const box = $(id);
   const had = box.contains(document.activeElement) ? document.activeElement : null;
-  const { act, tab, mode, move } = had?.dataset ?? {};
+  const name = (b) => ["act", "tab", "mode", "move", "what", "value", "id"].map((k) => b.dataset[k]).join();
   const fresh = shown[id]?.state !== state;
   shown[id] = { html, state };
   box.innerHTML = html;
   box.classList.toggle("fresh", fresh);
   if (had) {
-    const same = [...box.querySelectorAll("[data-act]")].find((b) => b.dataset.act === act && b.dataset.tab === tab && b.dataset.mode === mode && b.dataset.move === move);
+    const same = [...box.querySelectorAll("[data-act]")].find((b) => name(b) === name(had));
     (same && !fresh ? same : same ?? box.querySelector("h1"))?.focus({ preventScroll: true });
   }
   return fresh;
@@ -97,19 +133,76 @@ const release = () => setTimeout(() => { pressed = 0; refresh(); });
 for (const type of ["pointerdown", "keydown"]) addEventListener(type, press, true);
 for (const type of ["pointerup", "pointercancel", "keyup"]) addEventListener(type, release, true);
 
+const wide = matchMedia("(min-width: 1000px)");
+/** What each part of the page shows now: { stage, side, which, sideWhich, modes }. */
+function layout(state) {
+  const playing = here() && view.mode === "free";
+  const bar = pages?.alert();
+  const alert = bar ? alertBar(bar) : "";
+  if (playing) return { modes: alert || modes(view.mode), stage: free(state), which: `free ${game.phase} ${state.round}`, side: visit(game) };
+  const top = here() ? modes(view.mode) : "";
+  if (!money) return { modes: top, stage: later(...LATER[here() ? "money" : view.tab]), which: here() ? "money" : view.tab };
+  const fit = show.rows(innerWidth, innerHeight, !!bar, money.credit > 0n);
+  if (here()) {
+    const panel = pages.panel(), mine = pages.at === "mine";
+    if (!wide.matches) {
+      const own = panel && bar && pages.at === "game" && pages.id === bar.id; // the thing itself is on the screen
+      if (panel) return { modes: own || !bar ? top : alert, stage: panel.html, which: panel.key, name: "money" };
+      return mine ? { modes: top, stage: show.stage("board", pages.mine(fit, true)), which: "mine", name: "money" } : { modes: top, stage: pages.board(fit, alert), which: "board", name: "money" };
+    }
+    const back = button("mine", `${ICONS.back}My challenges`, "quiet");
+    return { modes: panel && bar && pages.id !== bar.id ? alert : top, stage: pages.board(show.rows(innerWidth, innerHeight), ""), which: "board", name: "money",
+      side: panel ? `${back}${panel.html}` : pages.mine(fit, false), sideWhich: panel?.key ?? "mine" };
+  }
+  if (view.tab === "stats") return { modes: alert, stage: show.stats({ s: money.stats(), online: game.counts().online || null, complete: money.complete, loaded: money.loaded, problem: money.problem }), which: "stats" };
+  if (view.tab === "leaders") {
+    const all = money.leaders(), count = Math.max(1, Math.ceil(all.length / fit.leaders));
+    view.leadPage = Math.min(view.leadPage, count);
+    return { modes: alert, stage: show.leaders({ list: all.slice((view.leadPage - 1) * fit.leaders, view.leadPage * fit.leaders), me: all.find((p) => p.who === money.me), page: view.leadPage, pages: count, total: all.length, loaded: money.loaded, complete: money.complete }), which: "leaders" };
+  }
+  return { modes: alert, ...voting() };
+}
+
+function voting() {
+  const job = money.jobs.get("vote");
+  if (job) { const s = pages.at, k = pages.key; Object.assign(pages, { at: "job", key: "vote" }); const panel = pages.panel(); Object.assign(pages, { at: s, key: k }); return { stage: panel.html, which: panel.key }; }
+  const votedFree = ballots.key.likes !== null, votedWallet = money.voted === true;
+  if ((votedFree || votedWallet) && !view.voteMore) {
+    if (now() - ballots.at > 60) queueMicrotask(countFree);
+    if (!money.poll && !view.reading) { view.reading = true; money.readPoll().catch(() => {}).finally(() => setTimeout(() => { view.reading = false; }, 3000)); }
+    return { stage: show.results({ free: ballots.free, wallet: money.poll, votedFree, votedWallet }), which: "results" };
+  }
+  return { stage: show.vote({ kind: view.voteKind, sending: ballots.busy && view.sending }), which: `vote ${view.voteKind}` };
+}
+
+/** Both kinds of game are told in the same voice: the new heading and its text. */
+const tell = (box) => { $("say").textContent = [...box.querySelectorAll(".words > *")].map((e) => e.textContent).join(". "); };
+
 function refresh() {
   if (!net || now() - pressed < 3) return;
   if (net.connected) view.everConnected = true;
+  const busy = here() && view.mode === "free" && ["pick", "locked", "show"].includes(game.phase);
+  pages?.announce({ justCame: !view.acted && now() - view.cameAt < 20, busy });
   const playing = here() && view.mode === "free";
   const state = freeState();
-  put("tabs", tabs(view.tab, !playing && ["pick", "win", "lose", "draw"].includes(game.phase)));
-  put("modes", here() ? modes(view.mode) : "");
-  $("notice").textContent = playing ? notice({ connected: net.connected, everConnected: view.everConnected, clockWrong: net.clockWrong }) : "";
-  document.querySelector("main").classList.toggle("with-side", playing);
-  put("side", playing ? visit(game) : "");
-  const which = playing ? `free ${game.phase} ${state.round}` : here() ? "money" : view.tab;
-  const fresh = put("stage", playing ? free(state) : later(...LATER[here() ? "money" : view.tab]), which);
-  if (fresh) $("say").textContent = [...$("stage").querySelectorAll(".words > *")].map((e) => e.textContent).join(". ");
+  const now1 = layout(state);
+  const urgent = pages?.alert();
+  put("tabs", tabs(view.tab, !!urgent || (!playing && ["pick", "win", "lose", "draw"].includes(game.phase))));
+  put("modes", now1.modes);
+  $("notice").textContent = playing ? notice({ connected: net.connected, everConnected: view.everConnected, clockWrong: net.clockWrong })
+    : money?.loaded && money.problem ? "The test network doesn't answer. Trying again…" : money?.chain.stopped ? "The test network has stopped. Deadlines keep running." : "";
+  const main = document.querySelector("main");
+  main.classList.toggle("with-side", !!now1.side);
+  main.classList.toggle("money", now1.name === "money" && !!now1.side);
+  const freshSide = put("side", now1.side ?? "", now1.sideWhich);
+  const fresh = put("stage", now1.stage, now1.which);
+  if (fresh) tell($("stage"));
+  if (freshSide && now1.sideWhich && now1.sideWhich !== "mine") {
+    tell($("side"));
+    if (view.clicked) $("side").querySelector("h1")?.focus({ preventScroll: true });
+  }
+  view.clicked = false;
+  view.title = urgent && urgent.is !== "claiming" ? urgent : null;
   document.title = TITLES[game.phase] ? `${TITLES[game.phase]} · Open Trade Protocol` : "Open Trade Protocol";
   clocks();
 }
@@ -117,33 +210,41 @@ function refresh() {
 function clocks() {
   for (const el of document.querySelectorAll("[data-until]")) {
     const left = Math.max(0, el.dataset.until - now());
-    el.textContent = Math.ceil(left);
+    el.textContent = timeLeft(left, "long" in el.dataset);
     const ring = el.closest(".ring");
     ring?.style.setProperty("--left", Math.min(1, left / PICK));
     ring?.classList.toggle("near", left <= 10);
   }
+  if (view.title) document.title = `${timeLeft(view.title.until - now(), true)} · ${ALERTS[view.title.is]}`;
 }
+
+/** Leaving now could cost the whole stake, so the browser asks first. */
+addEventListener("beforeunload", (e) => {
+  if (pages && (pages.claiming() || money.urgent().some((g) => g.is === "move"))) e.preventDefault();
+});
 
 function tick() {
   game.tick();
   // The opponent's messages are always checked, however many strangers write to us.
   net.opponent = game.game?.peer ?? game.asking?.to ?? game.pending?.from ?? game.joining?.to ?? null;
-  net.listen({ me: game.me, lobby: here() });
+  net.listen({ me: game.me, lobby: here() || view.tab === "stats" });
   refresh();
 }
 
 // ---- what the player does ----
 async function copy() {
-  const input = document.querySelector(".link");
+  const input = document.querySelector("#side .link") ?? document.querySelector(".link");
   try { await navigator.clipboard.writeText(input.value); } catch { input.select(); if (!document.execCommand("copy")) return; }
   view.copied = true;
-  $("say").textContent = "Link copied";
+  if (pages) pages.copied = true;
+  $("say").textContent = "Copied";
   refresh();
 }
 
 const ACTS = {
-  tab: ({ tab }) => { view.tab = tab; game.setOpen(here()); },
+  tab: ({ tab }) => { view.tab = tab; view.voteMore = false; game.setOpen(here()); },
   mode: ({ mode }) => { view.mode = mode; },
+  free: () => { view.mode = "free"; },
   find: () => game.find(),
   invite: () => { view.copied = false; game.inviteFriend(); },
   stop: () => { dropLink(); game.leave(); },
@@ -156,6 +257,30 @@ const ACTS = {
   share: () => navigator.share({ title: "Rock, paper, scissors", url: inviteLink() }).catch(() => {}),
   help: () => { $("help").innerHTML = help; $("help").showModal(); },
 };
+const VOTE_ACTS = {
+  "vote-kind": ({ value }) => { view.voteKind = value; },
+  "vote-free": () => Object.assign(view, { voteKind: "free", voteMore: true }),
+  "vote-wallet": () => Object.assign(view, { voteKind: "wallet", voteMore: true }),
+  "vote-home": () => { money.forget("vote"); view.voteMore = false; },
+  yes: () => castVote(true),
+  no: () => castVote(false),
+};
+async function castVote(likes) {
+  if (ballots.busy) return;
+  if (view.voteKind === "wallet") {
+    view.voteMore = false;
+    if (!money.provider) Object.assign(view, { tab: "play", mode: "money" }); // the wallet screens live there
+    return pages.withWallet(() => { view.tab = "vote"; return money.vote(likes); });
+  }
+  Object.assign(view, { sending: true });
+  const vote = makeVote(ballots.key.secret, likes, now());
+  await countFree(vote);
+  view.sending = false;
+  if (!ballots.free?.accepted) { $("say").textContent = "No relay took the vote. Try again."; $("notice").textContent = "No relay took the vote. Try again."; return; }
+  ballots.key.likes = likes;
+  store.set("vote", JSON.stringify(ballots.key));
+  view.voteMore = false;
+}
 const dropLink = () => { if (location.hash) history.replaceState(null, "", location.pathname + location.search); };
 
 document.addEventListener("click", (e) => {
@@ -163,10 +288,28 @@ document.addEventListener("click", (e) => {
   const target = e.target.closest("[data-act]");
   if (!target || !net) return;
   pressed = 0;
-  ACTS[target.dataset.act]?.(target.dataset);
+  Object.assign(view, { acted: true, clicked: true });
+  const { act } = target.dataset;
+  const inMoney = money && here() && view.mode === "money";
+  if (act === "page" && target.dataset.what === "leaders") view.leadPage = Number(target.dataset.value);
+  else if (inMoney && moneyActs[act]) moneyActs[act](target.dataset);
+  else if (money && act === "alert") moneyActs.alert();
+  else if (money && view.tab === "vote" && VOTE_ACTS[act]) VOTE_ACTS[act](target.dataset);
+  else if (money && view.tab === "vote" && ["again", "drop-job", "switch", "connect"].includes(act)) voteJob[act]();
+  else ACTS[act]?.(target.dataset);
   refresh();
 });
+const moneyActs = pages?.acts();
+const voteJob = { again: () => pages.withWallet(() => money.again("vote")), "drop-job": () => money.forget("vote"), switch: () => { pages.key = "vote"; pages.at = "job"; return moneyActs.switch(); }, connect: () => pages.withWallet(() => money.again("vote")) };
+wide.addEventListener("change", () => refresh());
+addEventListener("resize", () => refresh());
 addEventListener("hashchange", () => { if (net) { openLink(); refresh(); } });
-document.addEventListener("visibilitychange", () => { if (net && !document.hidden) tick(); });
+let left = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { left = now(); return; }
+  if (now() - left > 30) Object.assign(view, { cameAt: now(), acted: false }); // coming back counts as a new visit
+  if (net) tick();
+  money?.tick();
+});
 
 start();

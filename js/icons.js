@@ -14,3 +14,13 @@ export const HANDS = {
     + finger("M27 36 19 9.500", 8.200) + finger("M35 35 45 9.500", 8.200)
     + finger("M43.500 35.500v6", 8) + finger("M20.500 43c5-2.500 10-2.500 17 1", 8.600)),
 };
+
+const icon = (d) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
+export const ICONS = {
+  close: icon("M6 6l12 12M18 6L6 18"),
+  next: icon("M9.500 5.500l6.500 6.500-6.500 6.500"),
+  back: icon("M14.500 5.500L8 12l6.500 6.500"),
+  clock: icon("M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7.500V12l3 2"),
+  wallet: icon("M4 7.500h14.500a1.500 1.500 0 0 1 1.500 1.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18zM4 7.500 15 4v3.500M16 13.500h.1"),
+  key: icon("M8.500 19a4.500 4.500 0 1 1 3.200-7.700L20 3M17 6l2.500 2.500M14 9l2 2"),
+};

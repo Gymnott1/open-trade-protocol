@@ -1,0 +1,215 @@
+// The test-money screens, and the tabs for stats, ranking and vote. Plain data in, HTML out, so tests can show any state.
+import { HANDS, ICONS } from "./icons.js";
+import { NAMES, actions, button, clock, disc, duel, esc, words } from "./screens.js";
+
+/** Wei as a short number, never rounded up: 0.0021 */
+export function eth(wei, digits = 6) {
+  const minus = wei < 0n;
+  const [whole, part] = [(minus ? -wei : wei) / 10n ** 18n, String((minus ? -wei : wei) % 10n ** 18n).padStart(18, "0").slice(0, digits).replace(/0+$/, "")];
+  return `${minus ? "−" : ""}${whole}${part ? `.${part}` : ""}`;
+}
+export const signed = (wei) => (wei > 0n ? "+" : "") + eth(wei);
+export const short = (address) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+export function ago(seconds) {
+  const m = Math.floor(seconds / 60);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
+}
+export const STAKES = ["0.0001", "0.001", "0.01"];
+const hours = (window) => `${window / 3600} h`;
+
+/** How many rows fit without scrolling. */
+export function rows(width, height, alert = false, ready = false) {
+  const wide = width >= 700;
+  return {
+    cards: (wide ? (height < 900 ? 4 : 8) : height < 760 ? 4 : 6) - (alert && width < 1000 ? (wide ? 2 : 1) : 0),
+    mine: (height < 760 ? 4 : 5) - (ready ? 1 : 0),
+    leaders: ((wide ? height < 800 : height < 760) ? 6 : 8) - (alert ? 1 : 0),
+  };
+}
+
+export const chips = (label, options, on, act) => `<div class="chips" role="group" aria-label="${label}">${options.map(([value, name]) =>
+  `<button type="button" data-act="${act}" data-value="${value}" aria-pressed="${String(value) === String(on)}">${name}</button>`).join("")}</div>`;
+const pager = (what, page, pages) => (pages < 2 ? "" : `<div class="pager"><button type="button" class="round" data-act="page" data-what="${what}" data-value="${page - 1}" aria-label="Previous page"${page === 1 ? " disabled" : ""}>${ICONS.back}</button>
+  <span aria-label="Page ${page} of ${pages}">${page}/${pages}</span><button type="button" class="round" data-act="page" data-what="${what}" data-value="${page + 1}" aria-label="Next page"${page === pages ? " disabled" : ""}>${ICONS.next}</button></div>`);
+export const stage = (kind, html) => `<section class="stage ${kind}">${html}</section>`;
+const mark = (icon, kind = "") => `<div class="mark ${kind}">${ICONS[icon]}</div>`;
+/** `calm`: hours left, so the text is longer and the number smaller. */
+const alarm = (until, near = false, calm = false) => `<div class="alarm ${near ? "near" : ""} ${calm ? "calm" : ""}"><p>Time left</p><strong>${clock(until, true)}</strong></div>`;
+const pick = (on) => `<div class="picks small-picks">${Object.keys(HANDS).map((m) =>
+  `<button type="button" class="pick" data-act="choose" data-move="${m}" aria-pressed="${m === on}"><span>${HANDS[m]}</span>${NAMES[m]}</button>`).join("")}</div>`;
+const explorer = (link) => (link ? `<a class="button quiet" href="${esc(link)}" target="_blank" rel="noopener noreferrer">See it on the chain</a>` : "");
+
+// ---- the board ----
+const card = (g) => `<li class="card"><p><b>${eth(g.stake)}</b> <span>test ETH</span></p><p class="small">Reveal within ${hours(g.window)}<br>${ago(g.age)}</p>
+  ${g.own ? `<button type="button" class="button take" data-act="open" data-id="${g.id}" aria-label="Your own ${eth(g.stake)} challenge, ${ago(g.age)}">Yours</button>`
+    : `<button type="button" class="button take" data-act="take" data-id="${g.id}" aria-label="Take the ${eth(g.stake)} challenge, ${ago(g.age)}">Take</button>`}</li>`;
+export function board({ games, stake, page, pages, count, loaded, problem, alert = "" }) {
+  const above = `${alert}<div class="above"><h1 tabindex="-1">Open challenges</h1>${chips("Stake", [["", "Any"], ...STAKES.map((s) => [s, s])], stake, "filter")}</div>`;
+  const below = `<div class="below"><span>${button("post", "Post a move", "strong")}${button("mine", `Mine${count ? ` <b class="count">${count}</b>` : ""}`)}</span>${pager("board", page, pages)}</div>`;
+  if (games.length) return stage("board", `${above}<ul class="cards">${games.map(card).join("")}</ul>${below}`);
+  const empty = !loaded && problem ? `${mark("close", "bad")}${words("Can't read the chain", "Nothing is lost. Trying again by itself.")}${actions(button("retry", "Try now"))}`
+    : !loaded ? `${mark("clock", "pulse")}${words("Reading the chain")}`
+    : `${disc(null, "quiet")}${words(stake ? `Nothing open for ${esc(stake)}` : "Nothing open", "Post a move and someone can take it later, even while you're away.")}`;
+  return stage("board none", `${above}<div class="hollow">${empty}</div>${below}`);
+}
+
+// ---- my challenges ----
+const ROWS = {
+  move: ["Send your move", (g) => `${clock(g.until, true)} left`, "urgent", "Choose"], reveal: ["Reveal now", (g) => `${clock(g.until, true)} left`, "urgent", "Reveal"],
+  pot: ["They missed it", () => "The pot is yours", "", "Settle"], unwanted: ["Nobody took it", () => "Get your money back", "", "Open"],
+  claimed: ["Claimed", (g) => `They choose, ${clock(g.until, true)}`], wait: ["Your move is in", (g) => `They reveal, ${clock(g.until, true)}`],
+  open: ["Open", (g) => `For ${clock(g.until, true)}`], toolate: ["You missed it", () => "No move in time"], slept: ["You missed it", () => "No reveal in time"],
+  win: ["You won", () => ""], lose: ["You lost", () => ""], draw: ["Draw", () => ""], "missed-win": ["You won", () => "They missed a deadline"], "missed-lose": ["You lost", () => "Missed deadline"],
+  cancelled: ["Taken back", () => ""], agreed: ["Ended by agreement", () => ""],
+};
+const row = (g) => {
+  const [title, text, kind = "", act] = ROWS[g.is];
+  return `<li class="mine ${kind}"><span class="hold">${g.hand ? HANDS[g.hand] : '<span class="unknown">?</span>'}</span><p><b>${title}</b><span>${[text(g), eth(g.stake)].filter(Boolean).join(" · ")}</span></p>
+  ${button("open", act ?? "Open", kind ? "dark" : "").replace("<button", `<button data-id="${g.id}" aria-label="${title}, ${eth(g.stake)}"`)}</li>`;
+};
+export const collectBar = (credit, busy) => (credit > 0n ? `<div class="ready"><p><b>${eth(credit)}</b> <span>test ETH ready</span></p>${busy ? button("none", "On its way…", "off") : button("collect", "Collect", "strong")}</div>` : "");
+export function mine({ games, page, pages, credit, me, collecting, title = true }) {
+  const list = games.length ? `<ul class="list">${games.map(row).join("")}</ul>${title ? "" : pager("mine", page, pages)}`
+    : me ? '<p class="small">None yet. They show up here with a countdown.</p>'
+    : `<p class="small">Connect your wallet to see your challenges and their deadlines.</p>${button("connect", "Connect")}`;
+  return `${title ? '<div class="above"><h1 tabindex="-1">My challenges</h1></div>' : "<h2>My challenges</h2>"}${collectBar(credit, collecting)}${list}${title ? `<div class="below"><span>${button("board", "Back to the board")}</span>${pager("mine", page, pages)}</div>` : ""}`;
+}
+
+// ---- posting ----
+export const form = ({ move, stake, window, checking }) => { const s = STAKES.includes(stake) ? stake : "0.001"; const wei = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n; return stage("form", `<h1 tabindex="-1">Post a move</h1>${pick(move)}
+  <div class="field"><span>Stake</span>${chips("Stake", STAKES.map((x) => [x, x]), s, "stake")}</div>
+  <div class="field"><span>Time to reveal</span>${chips("Time to reveal", [[14400, "4 hours"], [86400, "24 hours"]], window, "window")}</div>
+  <p class="small">You pay ${eth(wei + wei / 10n)} test ETH: the stake and a ${eth(wei / 10n)} deposit, back when you reveal. Don't reveal in time, and you lose both.</p>
+  ${actions(checking ? button("none", "Checking your balance…", "strong off") : button(move ? "send-post" : "none", move ? `Post ${NAMES[move].toLowerCase()}` : "Choose a move", move ? "strong" : "strong off"), button("random", "Choose for me"), button("board", "Back"))}`); };
+
+export const backup = { // a hidden move that is forgotten is lost money, so this comes before the first post
+  ask: () => `${mark("key")}${words("First, a backup", "Your hidden move is kept in this browser. If it gets lost, you can't reveal and you lose.")}
+    ${actions(button("backup-wallet", "Back up with my wallet", "strong"), button("backup-code", "Use a code instead"), button("board", "Back"))}<p class="small">Your wallet asks you to sign a text twice. It's free.</p>`,
+  signing: () => `${mark("wallet", "pulse")}${words("Sign twice", "Your wallet shows the same text two times. If both signatures match, it can bring your moves back later.")}${actions(button("board", "Cancel"))}`,
+  code: ({ code, why, copied }) => `${mark("key")}${words("Keep this code", `${why === "wallet" ? "Your wallet can't make the backup. " : ""}It opens all hidden moves you post from here. Show it to nobody.`)}
+    <input class="link" readonly value="${esc(code)}" aria-label="Backup code"><p class="small">This is not your wallet's key. We never ask for that.</p>
+    ${actions(button("copy", copied ? "Copied" : "Copy code", copied ? "" : "strong"), button("saved-code", "I saved it", copied ? "strong" : ""))}`,
+};
+
+// ---- claiming ----
+export const take = ({ game, checking }) => `${words(`Claim it for ${eth(game.stake)}`, `Their move is already locked in. The winner gets ${eth(2n * game.stake)}.`)}
+  <ol class="steps"><li><b>Claim the seat.</b> You pay ${eth(game.stake)}. Your wallet asks once.</li><li><b>Choose your move.</b> You have 30 minutes. Your wallet asks again.</li></ol>
+  <p class="warn">Stay for step 2. Without a move in time, you lose the ${eth(game.stake)}.</p>
+  ${actions(checking ? button("none", "Checking your balance…", "strong off") : button("claim", `Claim for ${eth(game.stake)}`, "strong"), button("board", "Back"))}`;
+
+export const move = ({ until, stake, chosen, near }) => `${alarm(until, near)}
+  ${words("Send your move", `You claimed it. If no move arrives in time, you lose ${eth(stake)}.`)}${pick(chosen)}
+  ${actions(button(chosen ? "send-move" : "none", chosen ? `Send ${NAMES[chosen].toLowerCase()}` : "Choose a move", chosen ? "strong" : "strong off"), button("random", "Choose for me"))}`;
+
+export const poor = ({ need, have, what, address, copied }) => `${mark("wallet", "bad")}${words("Not enough test ETH", `You need ${eth(need)}: ${
+  what === "claim" ? "the stake, and the fees for both steps" : "stake, deposit, and the fees for posting and revealing"}. You have ${eth(have)}. Nothing was sent.`)}
+  <input class="link" readonly value="${esc(address)}" aria-label="Your address">
+  ${actions(button("recheck", "Check again", "strong"), button("copy", copied ? "Copied" : "Copy my address"), button("board", "Back"))}`;
+
+// ---- something is on its way, or did not work ----
+const ASKING = {
+  post: (j) => `Pay ${eth(BigInt(j.stake) * 11n / 10n)}: stake and deposit.`, claim: (j) => `Pay ${eth(BigInt(j.stake))} to claim the seat. You choose your move after that.`,
+  move: (j) => `Approve ${j.move}. It costs only the network fee.`, reveal: () => "Approve the reveal. It costs only the network fee.", finish: () => "It costs only the network fee.",
+  cancel: () => "Approve the refund. It costs only the network fee.", collect: (j) => `Collect ${eth(BigInt(j.amount))}.`, vote: (j) => `Your vote: ${j.likes ? "yes" : "no"}. It costs only the network fee.`,
+};
+const home = (what) => (what === "vote" ? "vote-home" : "board");
+export function waiting({ job: j, until, near, slow, link }) {
+  const time = j.what === "move" || j.what === "reveal" ? (until ? alarm(until, near || j.step === "late", j.what === "reveal") : "") : "";
+  if (j.step === "wallet") return `${time || mark("wallet", "pulse")}${words("Check your wallet", `${ASKING[j.what](j)} Nothing moves until you approve it there.`)}
+    ${actions(slow ? button("again", "Ask again", "strong") : "", j.what === "move" ? button("drop-job", "Other move") : button("drop-job", "Stop waiting"))}`;
+  if (j.step === "sent") return `${time || mark("clock", "pulse")}${words("On its way", j.what === "claim" ? "Stay here. As soon as your claim is in, you choose your move."
+    : j.what === "move" ? `You sent ${j.move}. Stay until it arrives.` : "Waiting for the test network.")}${actions(j.what === "claim" || j.what === "move" ? "" : button(home(j.what), "Back"), explorer(link))}`;
+  return `${time || mark("clock", "bad")}${words(j.what === "move" ? "Your move hasn't arrived" : "Not there yet", `${j.ours ? "We sent it a second way too." : "Your wallet's connection may be slow or down."} Send it again: if both arrive, only one counts.${j.what === "claim" ? " Don't leave: once your claim is in, your 30 minutes start." : ""}`)}
+    ${actions(button("again", "Send again", "strong"), j.what === "move" ? "" : button(home(j.what), "Back"), explorer(link))}${j.what === "move" ? '<p class="small">Still nothing? Choose another network server in your wallet\'s settings, then send again.</p>' : ""}`;
+}
+
+export function trouble({ job: j, until, near, network }) {
+  const time = j.what === "move" && until ? alarm(until, near) : "";
+  const retry = button("again", "Try again", "strong"), back = j.what === "move" ? button("drop-job", "Other move") : button(home(j.what), "Back");
+  const paid = j.hash ? "You paid only the network fee." : "Nothing was paid.";
+  const [title, text, ...b] = {
+    refused: ["You said no in your wallet", j.what === "move" ? "Your move wasn't sent, and the time is running." : "Nothing was sent and nothing was paid.", retry, back],
+    funds: ["Not enough for the fee", `Your wallet needs a little more test ETH.${j.what === "move" ? " Add some before the time is up." : ""}`, retry, back],
+    locked: ["Connect your wallet", "The page can't reach it yet.", button("connect", "Connect", "strong"), back],
+    network: ["Wrong network", `Your wallet is on another network. Only ${esc(network)} works here.`, button("switch", "Switch network", "strong"), back],
+    faster: ["Someone was faster", `They claimed it first. ${paid}`, button("board", "See other challenges", "strong")],
+    withdrawn: ["They took it back", `The challenge was cancelled before your claim. ${paid}`, button("board", "See other challenges", "strong")],
+    closed: ["It just closed", "Nobody can claim it any more. If your wallet still sends it, the stake comes back.", button("board", "See other challenges", "strong")],
+    taken: ["Too late to take it back", "Someone just claimed it. Now they choose a move.", button("drop-job", "See the game", "strong")],
+    early: ["Not yet", "Your wallet's connection doesn't show their move yet. Your move stays hidden. Try again in a moment.", button("reveal", "Try again", "strong"), button("board", "Back")],
+    storage: ["This browser keeps nothing", "Your hidden move would be lost, so nothing was sent. Use a normal window.", button("board", "Back", "strong")],
+    "refused-by-chain": ["The contract said no", "The game changed before this arrived. You paid only the network fee.", button("drop-job", "See what happened", "strong")],
+    other: ["That didn't work", `Your wallet says: ${esc(j.text || "no reason given")}`, retry, back],
+  }[j.why];
+  return `${time || mark("close", "bad")}${words(title, text)}${actions(...b)}`;
+}
+
+// ---- the wallet ----
+export const wallets = {
+  none: () => `${mark("wallet", "bad")}${words("No wallet found", "Test money needs a browser with a wallet. Free games don't.")}${actions(button("free", "Play free", "strong"), button("board", "Back"))}`,
+  choose: ({ names }) => `${mark("wallet")}${words("Which wallet?")}${actions(...names.slice(0, 5).map((n, i) => button("wallet", esc(n)).replace("<button", `<button data-value="${i}"`)), button("board", "Back"))}`,
+  open: () => `${mark("wallet", "pulse")}${words("Open your wallet", "It asks if this page may see your address.")}${actions(button("board", "Cancel"))}`,
+  refused: () => `${mark("close", "bad")}${words("Not connected", "Your wallet said no. You can look around without it.")}${actions(button("connect", "Try again", "strong"), button("board", "Back"))}`,
+  network: ({ network }) => `${mark("close", "bad")}${words("Wrong network", `Your wallet is on another network. Only ${esc(network)} works here.`)}${actions(button("switch", "Switch network", "strong"), button("board", "Back"))}`,
+};
+
+/** A deadline of another account than the one the wallet shows now. */
+export const otherAccount = ({ is, until, near, account }) => `${alarm(until, near, is === "reveal")}${words("Change your account", `${is === "move" ? "A move" : "A reveal"} is due from ${short(account)}. Choose that account in your wallet, and this page goes on.`)}
+  ${actions(button("board", "Back"))}`;
+
+// ---- one game ----
+const ended = (g, kind, title, text) => `${duel(disc(g.hand, `me open ${kind === "win" ? "won" : kind === "lose" ? "lost" : ""}`, "You"), disc(g.theirs, `open ${kind === "lose" ? "won" : kind === "win" ? "lost" : ""}`, "Them"))}
+  ${words(title, text)}${actions(g.credit > 0n ? button("collect", `Collect ${eth(g.credit)}`, "strong") : button("post", "Post a move", "strong"), button("board", "Back to the board"), explorer(g.link))}`;
+const GAME = {
+  open: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Open"))}${words("Posted", g.code ? "Anyone can take it. Come back to reveal, and keep your backup code." : `Anyone can take it. Come back to reveal: you get ${hours(g.window)} after their move.`)}
+    ${actions(button("board", "Back to the board", "strong"), button("cancel", "Cancel and refund"), g.code ? button("show-code", "Backup code") : "")}`,
+  unwanted: (g) => `${disc(g.hand, "quiet")}${words("Nobody took it", `Get your ${eth(g.stake * 11n / 10n)} back.`)}${actions(button("cancel", "Get it back", "strong"), button("board", "Back"))}`,
+  claimed: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Them"))}${words("Someone claimed it", `They have ${clock(g.until, true)} to choose. If they don't, you get ${eth(g.pot)}.`)}${actions(button("board", "Back to the board"), explorer(g.link))}`,
+  reveal: (g) => `${alarm(g.until, g.near, true)}${words("Reveal now", `They played ${g.theirs}. Reveal in time, or they get your stake and your deposit.`)}
+    ${actions(button("reveal", `Reveal ${g.hand}`, "strong"), button("board", "Later"))}`,
+  lost: (g) => `${alarm(g.until, g.near, true)}${words("Your move isn't in this browser", "Open this page where you posted it, or get it back here.")}
+    ${actions(button("restore-wallet", "Get it with my wallet", "strong"), button("enter-code", "Use my code"), button("board", "Back"))}`,
+  pot: (g) => `${duel(disc(g.hand, "me won", "You"), disc(null, "quiet", "Too late"))}${words("The pot is yours", `They didn't ${g.why === "move" ? "choose" : "reveal"} in time. Settle it to get ${eth(g.pot)}.`)}${actions(button("finish", "Settle", "strong"), button("board", "Back"))}`,
+  wait: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Them"))}${words("Your move is in", `They have ${clock(g.until, true)} to reveal. If they don't, you get ${eth(g.pot)}.`)}${actions(button("board", "Back to the board", "strong"), explorer(g.link))}`,
+  toolate: (g) => `${duel(disc(null, "lost", "You"), disc(null, "won", "Them"))}${words("Time ran out", `No move arrived within 30 minutes. They get the ${eth(g.pot)}.`)}${actions(button("board", "Back to the board"))}`,
+  slept: (g) => `${duel(disc(g.hand, "me lost", "You"), disc(g.theirs, "won", "Them"))}${words("Time ran out", `You didn't reveal in time. They get the ${eth(g.pot)}.`)}${actions(button("board", "Back to the board"))}`,
+  win: (g) => ended(g, "win", "You win", `${eth(g.mineBack)} is yours${g.own ? ", with your deposit" : ""}.`),
+  lose: (g) => ended(g, "lose", "You lose", g.own ? `They get the stakes. Your ${eth(g.mineBack)} deposit comes back.` : "They get the stakes."),
+  draw: (g) => ended(g, "draw", "Draw", `Your ${eth(g.mineBack)} comes back.`),
+  "missed-win": (g) => ended(g, "win", "The pot is yours", `They missed the deadline. ${eth(g.mineBack)} is yours.`),
+  "missed-lose": (g) => ended(g, "lose", "You missed it", `The deadline passed. They got the ${eth(g.pot)}.`),
+  cancelled: (g) => `${disc(g.hand, "quiet")}${words("Taken back", "Nobody played it.")}${actions(g.credit > 0n ? button("collect", `Collect ${eth(g.credit)}`, "strong") : "", button("board", "Back to the board"))}`,
+  agreed: () => `${disc(null, "quiet")}${words("Ended by agreement", "Both players agreed on a split outside this page.")}${actions(button("board", "Back to the board"))}`,
+};
+export const GAME_STATES = Object.keys(GAME);
+export const game = (g) => GAME[g.is](g);
+export const kindOf = (g) => ({ win: "is-win", "missed-win": "is-win", lose: "is-lose", "missed-lose": "is-lose", toolate: "is-lose", slept: "is-lose" })[g.is] ?? "";
+export const enterCode = ({ wrong, until, near }) => `${alarm(until, near, true)}${words("Your backup code", wrong ? "That code doesn't open this move. Check it and try again." : "It starts with 0x. Never enter a wallet key or secret phrase here.")}
+  <input class="link" id="code" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="Backup code">${actions(button("restore-code", "Open my move", "strong"), button("board", "Back"))}`;
+
+// ---- stats, ranking, vote ----
+const tile = (n, name) => `<div><dt>${name}</dt><dd>${n}</dd></div>`;
+export const stats = ({ s, online, complete, loaded, problem }) => (!loaded ? stage("later", problem ? `${mark("close", "bad")}${words("Can't read the chain", "Trying again by itself.")}` : `${mark("clock", "pulse")}${words("Reading the chain")}`)
+  : stage("numbers", `<h1 tabindex="-1">Live stats</h1><dl class="tiles">${tile(s.open, "open challenges")}${tile(online === null ? "…" : `≈ ${online}`, "on the Play page, approximate")}${tile(s.finished, "games finished")}
+  ${tile(eth(s.staked, 4), "test ETH staked so far")}${tile(eth(s.locked, 4), "test ETH locked now")}${tile(s.missed, "missed deadlines")}</dl>
+  <p class="small">${complete ? "Counted on your device from the test network." : "Still counting…"} One person can be many wallets.</p>`));
+
+const line = (p, kind = "") => `<tr class="${kind}"><td>${p.rank ?? "–"}</td><th scope="row">${kind ? "You" : short(p.who)}</th><td>${signed(p.net)}</td><td>${p.games}</td><td>${p.wins}</td></tr>`;
+export const leaders = ({ list, me, page, pages, total, loaded, complete }) => (!list.length ? stage("later", !loaded ? `${mark("clock", "pulse")}${words("Reading the chain")}` : `${disc(null, "quiet")}${words("No ranking yet", "It lists finished test-money games. Free games never count.")}`)
+  : stage("board leaders", `<div class="above"><h1 tabindex="-1">Leaders</h1></div><table><thead><tr><th>#</th><th>Player</th><th>Net</th><th>Games</th><th>Wins</th></tr></thead>
+  <tbody>${list.map((p) => line(p)).join("")}</tbody><tfoot>${me ? line(me, "you") : '<tr class="you"><td>–</td><td colspan="4">You: no finished game yet</td></tr>'}</tfoot></table>
+  ${pager("leaders", page, pages)}<p class="small">${complete ? `${total} wallets. ` : "Still counting… "}Test money only. Playing against yourself can inflate this.</p>`));
+
+export const ASK = "Trade directly with strangers: code holds the money, and randomly picked users who stake money settle disputes. No company or government controls the code. Laws still apply to users, and mistakes may be impossible to reverse.";
+export const vote = ({ kind, sending }) => stage("poll", `<h1 tabindex="-1">Would you use it?</h1><p class="question">${ASK} <b>Do you like this idea?</b></p>
+  <div class="field">${chips("How to vote", [["free", "Free"], ["wallet", "With wallet"]], kind, "vote-kind")}</div>
+  <p class="small">${kind === "wallet" ? "One vote per wallet, on the test network. It costs a small fee in test ETH and can't be changed."
+    : "Free votes are public and unverified: anyone can send many, and relays may drop them."} Results show after voting.</p>
+  ${actions(...(sending ? [button("none", "Sending…", "off")] : [button("yes", "Yes"), button("no", "No")]))}`);
+const bar = (name, r, text) => { const all = r ? r.yes + r.no : 0; const yes = all ? Math.round((100 * r.yes) / all) : 0;
+  return `<div class="bar"><p><b>${name}</b><span>${!r ? "…" : all ? `${yes}% yes` : "no votes"}</span></p><meter min="0" max="100" value="${yes}" aria-label="${name}: ${yes}% yes"></meter><p class="small">${text}</p></div>`; };
+const count = (n) => `${n} ${n === 1 ? "vote" : "votes"}`;
+export const results = ({ free, wallet, votedFree, votedWallet }) => stage("poll", `${words("Thanks for voting")}
+  ${bar("Wallet votes", wallet, wallet ? `${count(wallet.yes + wallet.no)}, one per wallet. One person can own many wallets.` : "Reading the chain…")}
+  ${bar("Free votes", free, free ? `${count(free.yes + free.no)}${free.full ? " or more" : ""} found, unverified. ${free.reached} of ${free.asked} relays answered, and they may drop votes.` : "Asking the relays…")}
+  ${actions(votedFree ? "" : button("vote-free", "Vote free too"), votedWallet ? "" : button("vote-wallet", "Vote with wallet too"))}`);
