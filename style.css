@@ -351,3 +351,7 @@ dialog form { display: grid; }
   .tight .mark { display: none; }
   .poll { gap: .5rem; } .question { padding: .75rem .9rem; font-size: .92rem; }
 }
+/* A phone with its browser bars showing is much shorter than its screen. The home page gives up height step by step, never a number. */
+@media (max-width: 699px) and (max-height: 639px) { .stage:has(> .live) .actions { flex-wrap: nowrap; } .stage:has(> .live) .actions > * { flex: 1 1 0; padding: 0 .5rem; } .live div { padding-block: .3rem; } }
+@media (max-width: 699px) and (max-height: 549px) { .stage:has(> .live) { gap: .4rem; } .stage:has(> .live) .trio .hand { --size: 3rem; } .stage:has(> .live) .words { gap: .2rem; } }
+@media (max-width: 699px) and (max-height: 499px) { .stage:has([data-act="find"]) .trio { display: none; } }
