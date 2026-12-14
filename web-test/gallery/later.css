@@ -1,0 +1,115 @@
+/* Style for the screens of step 4. Moves into web/style.css when they are connected. */
+.chips { display: flex; gap: .4rem; justify-content: center; }
+.chips button { flex: 1; min-height: 44px; min-width: 44px; padding: 0 .55rem; border-radius: 99px; background: var(--surface); color: var(--muted); white-space: nowrap; }
+.chips [aria-pressed="true"] { background: var(--text); color: var(--ground); font-weight: 600; }
+.pager { display: flex; align-items: center; justify-content: center; gap: .5rem; color: var(--muted); }
+.below { align-items: center; }
+.pager .round { background: var(--surface); color: var(--text); }
+.pager [disabled] { opacity: .35; cursor: default; }
+.mark { width: clamp(6rem, 22vmin, 11rem); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--accent); }
+.mark .icon { width: 42%; height: 42%; stroke-width: 1.4; }
+a.button { text-decoration: none; color: var(--muted); }
+.count { display: inline-grid; place-items: center; min-width: 1.5rem; height: 1.5rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-size: .9rem; }
+
+.board { justify-content: flex-start; gap: .6rem; width: 100%; max-width: 60rem; margin: 0 auto; }
+.board .above { width: 100%; display: grid; gap: .6rem; text-align: left; }
+.money .board h1 { font-size: 1.3rem; }
+.cards, .list { width: 100%; display: grid; gap: .45rem; text-align: left; }
+.card { display: grid; grid-template-columns: 1fr 1.25fr auto; align-items: center; gap: .6rem; background: var(--surface); border-radius: 1.3rem; padding: .45rem .5rem .45rem 1rem; line-height: 1.25; }
+.card b { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card span { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+.card .button { min-height: 44px; padding: 0 1.1rem; }
+.below { width: 100%; display: flex; justify-content: space-between; gap: .4rem; margin-top: auto; }
+.below > span { display: flex; gap: .4rem; }
+.below .button { min-height: 46px; padding: 0 .8rem; white-space: nowrap; }
+.below .pager { gap: 0; font-size: .9rem; white-space: nowrap; }
+.hollow { flex: 1; display: grid; place-items: center; align-content: center; gap: 1rem; }
+.mine { display: flex; align-items: center; gap: .8rem; min-height: 4.2rem; padding: .5rem .6rem; border-radius: 1.3rem; background: var(--surface); }
+.mine p { flex: 1; display: grid; line-height: 1.3; }
+.mine p span { color: var(--muted); font-size: .9rem; }
+.mine b { font-weight: 600; }
+.hold { width: 3rem; height: 3rem; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--raised); --gap: var(--raised); }
+.urgent { background: var(--accent); color: var(--on-accent); }
+.urgent p span { color: inherit; }
+.urgent .hold { background: #0000; --gap: var(--accent); }
+.button.dark { background: var(--on-accent); color: var(--text); }
+.list + .pager { margin-top: .6rem; }
+
+.form { gap: clamp(.6rem, 1.8vh, 1.5rem); }
+.small-picks { width: min(100%, 24rem, 40vh); }
+.small-picks .pick { gap: .25rem; font-size: 1rem; }
+.pick[aria-pressed="true"] span { background: var(--accent); --gap: var(--accent); color: var(--on-accent); }
+.field { display: grid; gap: .35rem; width: min(100%, 26rem); }
+.field > span { color: var(--muted); font-size: .9rem; }
+.form .small { max-width: 26rem; }
+.alarm { background: var(--accent); color: var(--on-accent); border-radius: 2rem; padding: .7rem 2.2rem .8rem; }
+.alarm strong { font-size: clamp(3rem, 11vmin, 6rem); line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; width: 100%; max-width: 60rem; }
+.tiles div { display: flex; flex-direction: column-reverse; justify-content: flex-end; text-align: left; background: var(--surface); border-radius: 1.4rem; padding: .8rem 1.1rem; min-height: 5.6rem; }
+.tiles dt { color: var(--muted); font-size: .92rem; line-height: 1.2; }
+.tiles dd { font-size: clamp(1.7rem, 5vmin, 3.4rem); font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.tiles .lead { background: var(--accent); color: var(--on-accent); }
+.tiles .lead dt { color: inherit; }
+
+table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+th { font-weight: 400; }
+thead th { color: var(--muted); font-size: .9rem; }
+th, td { padding: 0 .4rem; height: 2.65rem; border-bottom: 1px solid var(--raised); }
+thead th { height: 1.8rem; }
+th:nth-child(n + 3), td:nth-child(n + 3) { text-align: right; }
+.you > * { background: var(--raised); border: 0; font-weight: 600; }
+.you > :first-child { border-radius: 99px 0 0 99px; padding-left: .8rem; } .you > :last-child { border-radius: 0 99px 99px 0; padding-right: 1rem; }
+
+.question { font-size: clamp(1.05rem, .85rem + 1.2vmin, 1.7rem); line-height: 1.38; max-width: 42rem; text-align: left; }
+.answers { display: flex; gap: 1.2rem; }
+.big.plain { width: clamp(6rem, 18vmin, 9.5rem); background: var(--raised); color: var(--text); }
+.big.plain:hover { background: var(--line); }
+.bar { width: min(100%, 30rem); text-align: left; display: grid; gap: .4rem; }
+.bar p:first-child { display: flex; justify-content: space-between; font-size: 1.1rem; }
+meter { width: 100%; height: 1rem; appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: var(--raised); }
+meter::-webkit-meter-bar { background: var(--raised); border: 0; border-radius: 99px; height: 1rem; }
+meter::-webkit-meter-optimum-value { background: var(--accent); }
+meter::-moz-meter-bar { background: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) { .pulse { animation: breathe 1.8s ease-in-out infinite; } }
+
+.take { color: var(--accent); font-weight: 600; }
+.take:hover { background: var(--accent) !important; color: var(--on-accent) !important; }
+@media (min-width: 700px) { .chips button { padding: 0 1.1rem; } }
+.is-tall .big { width: clamp(7rem, min(30vw, 18vh), 12rem); }
+
+/* How many rows fit. The site will choose the page size the same way. */
+@media (max-width: 699px) and (max-height: 759px) { .cards li:nth-child(n + 5), .leaders tbody tr:nth-child(n + 7) { display: none; } .money .board h1 { font-size: 1.1rem; } .card { padding-block: .25rem; } }
+@media (max-width: 699px) and (min-height: 760px) { .cards li:nth-child(n + 7) { display: none; } }
+@media (min-width: 700px) { .cards li:nth-child(n + 9) { display: none; } }
+@media (min-width: 700px) and (max-height: 899px) { .cards li:nth-child(n + 5) { display: none; } }
+@media (min-width: 700px) {
+  .board .above { grid-template-columns: 1fr auto; align-items: center; }
+  .money .board h1 { font-size: 1.5rem; }
+  .cards { grid-template-columns: 1fr 1fr; gap: .8rem; }
+  .card { grid-template-columns: 1fr auto; padding: 1.1rem 1.1rem 1.1rem 1.4rem; }
+  .card p:nth-child(2) { grid-row: 2; }
+  .card .button { grid-row: 1 / 3; grid-column: 2; min-height: 52px; padding: 0 1.5rem; }
+  .card b { font-size: 1.7rem; }
+  .tiles { grid-template-columns: repeat(3, 1fr); gap: .9rem; }
+  .tiles div { min-height: clamp(8rem, 24vh, 14rem); padding: 1.3rem 1.5rem; }
+  .tiles dt { font-size: 1.05rem; }
+  .leaders th, .leaders td { height: 3.2rem; font-size: 1.08rem; }
+}
+@media (min-width: 1000px) {
+  .below .button[data-act="mine"] { display: none; }
+  .money #side .pager { justify-content: flex-start; }
+  .money #side { display: flex; flex-direction: column; }
+  #side > .button { align-self: flex-start; padding-left: 0; }
+  #side .stage { flex: 1; }
+  #side .disc > div { width: clamp(6.6rem, 20vh, 9.5rem); }
+  #side .duel { gap: 1rem; }
+  #side .big { width: clamp(6.8rem, 18vh, 9rem); }
+  #side h1 { font-size: 1.8rem; }
+  #side .mine { padding: .5rem .7rem; }
+  main.money.with-side { grid-template-columns: minmax(0, 1fr) 24rem; }
+}
+@media (min-width: 1000px) and (min-height: 800px) { .cards li:nth-child(9) { display: grid; } .cards { grid-template-columns: repeat(3, 1fr); } .card { grid-template-columns: 1fr; } .card .button { grid-row: auto; grid-column: auto; } .card p:nth-child(2) { grid-row: auto; } }
+@media (min-width: 700px) and (max-height: 799px) { .leaders { gap: .4rem; } .leaders tbody tr:nth-child(n + 7) { display: none; } .leaders th, .leaders td { height: 2.5rem !important; } }
+@media (min-width: 700px) and (max-width: 999px) { main.money #side { display: none !important; } }

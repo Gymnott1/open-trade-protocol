@@ -14,7 +14,9 @@
     "wallet": "node scripts/wallet.js",
     "deploy:testnet": "hardhat compile --build-profile production && node scripts/deploy.js --testnet",
     "verify:testnet": "node scripts/verify.js",
-    "game:testnet": "node scripts/testnet-game.js"
+    "game:testnet": "node scripts/testnet-game.js",
+    "web": "node scripts/serve-web.js",
+    "test:web": "node --test --test-concurrency=1 \"web-test/*.test.js\""
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",

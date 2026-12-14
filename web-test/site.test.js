@@ -1,0 +1,83 @@
+// Rules the whole website must keep. Run: npm run test:web
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { serve } from "../scripts/serve-web.js";
+import { RELAYS } from "../web/js/config.js";
+import { isGenuine } from "../web/js/protocol.js";
+import { bytesToHex, schnorr } from "../web/vendor/noble.js";
+import { chrome } from "./browser.js";
+import { shots } from "./shots.js";
+
+const WEB = path.join(import.meta.dirname, "..", "web");
+const file = (name) => readFile(path.join(WEB, name), "utf8");
+
+describe("The website", () => {
+  it("may contact only the relays in the list, and runs no code from elsewhere", async () => {
+    const html = await file("index.html");
+    const rules = Object.fromEntries(/Content-Security-Policy" content="([^"]+)"/.exec(html)[1].split("; ").map((r) => [r.split(" ")[0], r.split(" ").slice(1)]));
+    assert.deepEqual(rules["connect-src"], RELAYS);
+    assert.deepEqual([rules["default-src"], rules["script-src"], rules["style-src"]], [["'none'"], ["'self'"], ["'self'"]]);
+    assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//);
+  });
+
+  it("our own files have no addresses of other sites, inline styles, or emoji", async () => {
+    for (const name of ["index.html", "style.css", ...(await readdir(path.join(WEB, "js"))).map((f) => `js/${f}`)]) {
+      const text = await file(name);
+      assert.doesNotMatch(text, /https?:\/\//, name);
+      assert.doesNotMatch(text, / style="|\son\w+="/, name);
+      assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, name);
+      if (name !== "js/config.js" && name !== "index.html") assert.doesNotMatch(text, /wss:\/\//, name);
+    }
+  });
+
+  it("text is readable: contrast of 4.5 or more everywhere", async () => {
+    const css = await file("style.css");
+    const color = (n) => new RegExp(`--${n}: (#[0-9a-f]{6})`).exec(css)[1];
+    const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const pairs = [...["text", "muted", "accent"].flatMap((t) => ["ground", "surface", "raised"].map((b) => [t, b])), ["on-accent", "accent"], ["ground", "text"], ["text", "line"]];
+    for (const [a, b] of pairs) {
+      const [x, y] = [light(color(a)), light(color(b))].sort((p, q) => q - p);
+      const contrast = (x + 0.05) / (y + 0.05);
+      assert.ok(contrast >= 4.5, `${a} on ${b}: ${contrast.toFixed(2)}`);
+    }
+  });
+
+  it("the signature code agrees with the official example (BIP-340, number 1)", () => {
+    const key = "b7e151628aed2a6abf7158809cf4f3c762e7160f38b4da56a784d9045190cfef";
+    const message = "243f6a8885a308d313198a2e03707344a4093822299f31d0082efa98ec4e6c89";
+    const signature = "6896bd60eeae296db48a229ff71dfe071bde413e6d43f917dc8dcf8c78de33418906d11ac976abccb20b091292bff4ea897efcb639ea871cfa95f6de339e4b0a";
+    const open = "dff1d77f2a671c5f36183726db2341be58feae1da2deced843240f7b502ba659";
+    assert.equal(bytesToHex(schnorr.getPublicKey(key)), open);
+    assert.equal(schnorr.verify(signature, message, open), true);
+    assert.equal(schnorr.verify(signature.replace("68", "69"), message, open), false);
+    assert.equal(isGenuine({ id: message, pubkey: open, sig: signature }), false); // a true signature, but not of this event
+  });
+
+  it("no screen scrolls or is cut off, at any of 15 sizes from 360x640", async () => {
+    const { screens, checked, problems } = await shots({ log: () => {} });
+    assert.deepEqual(problems, []);
+    assert.ok(screens >= 56 && checked >= 840, `${screens} ${checked}`);
+  });
+
+  it("text of twice the size, or a smaller window, scrolls down but never sideways", async () => {
+    const site = await serve({ extra: { "/gallery/": path.join(import.meta.dirname, "gallery") } });
+    const p = await chrome();
+    try {
+      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat"]) {
+        for (const [w, h, text] of [[360, 640, 200], [320, 480, 100], [640, 360, 100]]) {
+          await p.size(w, h);
+          await p.go(`${site.url}gallery/?s=${name}`);
+          await p.until("window.READY");
+          await p.run(`document.documentElement.style.fontSize = "${text}%"; scrollTo(0, 1e6); 1`);
+          const [wide, last, tabs] = await p.run(`[document.documentElement.scrollWidth,
+            Math.max(...[...document.querySelectorAll("#stage button, #stage p")].map((e) => e.getBoundingClientRect().bottom)), document.querySelector("nav").getBoundingClientRect().top]`);
+          assert.ok(wide <= w, `${name} ${w}x${h} at ${text}%: ${wide} wide`);
+          assert.ok(last <= tabs + 1, `${name} ${w}x${h} at ${text}%: the end stays under the tabs`);
+        }
+      }
+    } finally { await p.end(); await site.stop(); }
+  });
+});
