@@ -10,18 +10,16 @@ export function eth(wei, digits = 6) {
 }
 export const signed = (wei) => (wei > 0n ? "+" : "") + eth(wei);
 export const short = (address) => `${address.slice(0, 6)}…${address.slice(-4)}`;
-export function ago(seconds) {
-  const m = Math.floor(seconds / 60);
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
-}
 export const STAKES = ["0.0001", "0.001", "0.01"];
 const hours = (window) => `${window / 3600} h`;
 
 /** How many rows fit without scrolling. */
 export function rows(width, height, alert = false, ready = false) {
   const wide = width >= 700;
+  /** Everything above and below the list, measured. On middle widths the order has a line of its own. */
+  const rest = !wide ? (height < 700 ? 396 : 404) : width < 816 || (width >= 1000 && width < 1240) ? 397 : 345;
   return {
-    cards: wide ? (height < 720 ? 4 : height < 860 ? 6 : 8) : height < 760 ? 4 : 6,
+    cards: (wide ? 2 : 1) * Math.max(2, Math.floor((height - rest + 5) / 49)), // a row is 44 high, and 5 between rows
     mine: (height >= 760 ? 5 : width < 1000 ? 3 : 4) - (ready ? 1 : 0),
     leaders: (wide ? (height < 720 ? 5 : height < 860 ? 7 : 10) : height < 760 ? 6 : 8) - (alert && height < 760 ? 1 : 0),
     allStats: width >= 1000 || (width >= 700 && height >= 900),
@@ -46,18 +44,38 @@ const pick = (on) => `<div class="picks small-picks">${Object.keys(HANDS).map((m
 const explorer = (link) => (link ? `<a class="button quiet" href="${esc(link)}" target="_blank" rel="noopener noreferrer">See it on the chain</a>` : "");
 
 // ---- the board ----
-const card = (g) => `<li class="card"><p><b>${eth(g.stake)}</b> <span>test ETH</span></p><p class="small">${hours(g.window)} to reveal<br>${ago(g.age)}</p>
-  ${g.own ? `<button type="button" class="button take" data-act="open" data-id="${g.id}" aria-label="Your own ${eth(g.stake)} challenge, ${ago(g.age)}">Yours</button>`
-    : `<button type="button" class="button take" data-act="take" data-id="${g.id}" aria-label="Take the ${eth(g.stake)} challenge, ${ago(g.age)}">Take</button>`}</li>`;
-export function board({ games, stake, page, pages, count, loaded, problem }) {
-  const above = `<div class="above"><h1 tabindex="-1">Open challenges</h1>${chips("Stake", [["", "Any"], ...STAKES.map((s) => [s, s])], stake, "filter")}${button("post", `${ICONS.plus}Post a move`, "strong")}</div>`;
-  const below = `<div class="below">${button("mine", `My challenges${count ? ` <b class="count">${count}</b>` : ""}`)}${pager("board", page, pages)}</div>`;
+const finished = (n) => `${n.toLocaleString("en")} ${n === 1 ? "game" : "games"}`;
+/** Large amounts with fewer digits, so that a row stays one line. The next screen has the whole number. */
+const brief = (wei) => eth(wei, Math.max(0, 7 - String(wei / 10n ** 18n).length));
+/** One line, pressed as a whole. */
+const card = (g) => `<li class="card"><button type="button" data-act="${g.own ? "open" : "take"}" data-id="${g.id}"><b>${brief(g.stake)}</b><span class="by">${short(g.poster)}<small>${finished(g.games)}</small></span><span class="left">${clock(g.until, true)}<small>left</small></span><i>${g.own ? "Yours" : "Take"}</i></button></li>`;
+const SORTS = { new: ["Newest", "oldest first"], time: ["Time left", "most time first"], stake: ["Stake", "smallest first"], games: ["Games", "fewest first"] };
+const order = (sort, turned) => `<div class="chips order" role="group" aria-label="Order">${Object.entries(SORTS).map(([id, [name, other]]) => {
+  const on = id === sort, up = id === "time" ? !turned : turned;
+  return `<button type="button" data-act="sort" data-value="${id}" aria-pressed="${on}">${name}${on ? `${ICONS[up ? "up" : "down"]}${turned ? `<span class="hidden">, ${other}</span>` : ""}` : ""}</button>`; }).join("")}`;
+const filterChip = (n) => `<button type="button" class="filter" data-act="filter" aria-pressed="${n > 0}">${ICONS.filter}<span class="hidden">Filter${n ? `, ${n} ${n === 1 ? "filter" : "filters"} on` : ""}</span>${n ? `<b class="count" aria-hidden="true">${n}</b>` : ""}</button></div>`;
+/** What the list covers, in one line. Sorting and filtering happen in this browser, so they can only cover what it has loaded. */
+const scope = ({ shown, open, fits, known: n, covers }) => {
+  const some = shown < open ? `${shown.toLocaleString("en")} of ${open.toLocaleString("en")} open` : `${open.toLocaleString("en")} open`;
+  return [covers === "so far" ? `${some} so far` : some, { all: shown < fits ? "" : "all loaded", "so far": "still loading older ones", newest: `only the newest ${n.toLocaleString("en")} searched` }[covers], covers === "all" && shown < fits ? "3 per wallet at most" : ""].filter(Boolean).join(" · ");
+};
+export function board({ games, filters = 0, sort = "new", turned = false, page, pages, count, loaded, problem, ...counts }) {
+  const above = `<div class="above"><h1 tabindex="-1">Open challenges</h1>${order(sort, turned)}${filterChip(filters)}${button("post", `${ICONS.plus}Post a move`, "strong")}</div>`;
+  const below = `<div class="below">${loaded ? `<p class="small scope">${scope(counts)}</p>` : ""}${button("mine", `My challenges${count ? ` <b class="count">${count}</b>` : ""}`)}${pager("board", page, pages)}</div>`;
   if (games.length) return stage("board", `${above}<ul class="cards">${games.map(card).join("")}</ul>${below}`);
   const empty = !loaded && problem ? `${mark("close", "bad")}${words("Can't read the chain", "Nothing is lost. Trying again by itself.")}${actions(button("retry", "Try now"))}`
     : !loaded ? `${mark("clock", "pulse")}${words("Reading the chain")}`
-    : `${disc(null, "quiet")}${words(stake ? `Nothing open for ${esc(stake)}` : "Nothing open", "Post a move and someone can take it later, even while you're away.")}`;
+    : `${disc(null, "quiet")}${filters ? `${words("Nothing fits your filter", "Change it, or post a move yourself.")}${actions(button("clear-filter", "Clear the filter"))}` : words("Nothing open", "Post a move and someone can take it later, even while you're away.")}`;
   return stage("board none", `${above}<div class="hollow">${empty}</div>${below}`);
 }
+
+const typed = (id, value, name, hint) => `<input class="typed" id="${id}" data-field="${id}" value="${esc(value)}" inputmode="decimal" autocomplete="off" placeholder="${hint}" aria-label="${name}">`;
+export const filter = ({ from, to, left, poster, wrong, ...counts }) => stage("form", `<h1 tabindex="-1">Filter</h1>
+  <div class="field"><span>Stake, test ETH</span><div class="range">${typed("from", from, "Smallest stake", "From")}${typed("to", to, "Largest stake", "To")}</div></div>
+  <div class="field"><span>Time left</span>${chips("Time left", [["", "Any"], ["under 1 h", "&lt; 1 h"], ["under 1 day", "&lt; 1 d"], ["over 1 day", "&gt; 1 d"]], left, "left")}</div>
+  <div class="field"><span>Posted by</span>${typed("poster", poster, "Address of the poster", "0x…").replace('inputmode="decimal"', 'spellcheck="false"')}</div>
+  <p class="small" role="status">${wrong ? "Type a stake as a number, such as 0.0025." : `${scope(counts)}. One wallet gets 3 places at most. Type its address to see all of its challenges.`}</p>
+  ${actions(button("board", `Show ${counts.shown.toLocaleString("en")}`, "strong"), button("clear-filter", "Clear"))}`);
 
 // ---- my challenges ----
 const ROWS = {
@@ -68,9 +86,12 @@ const ROWS = {
   win: ["You won", () => ""], lose: ["You lost", () => ""], draw: ["Draw", () => ""], "missed-win": ["You won", () => "They missed a deadline"], "missed-lose": ["You lost", () => "Missed deadline"],
   cancelled: ["Taken back", () => ""], agreed: ["Ended by agreement", () => ""],
 };
+/** Green, red or grey, and always with a picture and a word. */
+const RESULT = { win: "win", "missed-win": "win", lose: "lose", "missed-lose": "lose", toolate: "lose", slept: "lose", draw: "draw" };
+const SIGN = { win: ICONS.check, lose: ICONS.close, draw: ICONS.equal };
 const row = (g) => {
-  const [title, text, kind = "", act] = ROWS[g.is];
-  return `<li class="mine ${kind}"><span class="hold">${g.hand ? HANDS[g.hand] : '<span class="unknown">?</span>'}</span><p><b>${title}</b><span>${[text(g), eth(g.stake)].filter(Boolean).join(" · ")}</span></p>
+  const [title, text, kind = "", act] = ROWS[g.is], result = RESULT[g.is];
+  return `<li class="mine ${result ?? kind}"><span class="hold">${g.hand ? HANDS[g.hand] : '<span class="unknown">?</span>'}</span><p><b>${result ? SIGN[result] : ""}${title}</b><span>${[text(g), eth(g.stake)].filter(Boolean).join(" · ")}</span></p>
   ${button("open", act ?? "Open", kind ? "dark" : "").replace("<button", `<button data-id="${g.id}" aria-label="${title}, ${eth(g.stake)}"`)}</li>`;
 };
 export const collectBar = (credit, busy) => (credit > 0n ? `<div class="ready"><p><b>${eth(credit)}</b> <span>test ETH ready</span></p>${busy ? button("none", "On its way…", "off") : button("collect", "Collect", "strong")}</div>` : "");
@@ -85,11 +106,18 @@ export function mine({ games, page, pages, credit, me, wallet, collecting }) {
 }
 
 // ---- posting ----
-export const form = ({ move, stake, window, checking }) => { const s = STAKES.includes(stake) ? stake : "0.001"; const wei = BigInt(Math.round(Number(s) * 1e6)) * 10n ** 12n; return stage("form", `<h1 tabindex="-1">Post a move</h1>${pick(move)}
-  <div class="field"><span>Stake</span>${chips("Stake", STAKES.map((x) => [x, x]), s, "stake")}</div>
+const WRONG = { empty: "Type a number, such as 0.0025.", number: "Type a number, such as 0.0025.", small: "The least is 0.0001.", decimals: "At most 6 digits after the point." };
+/** `wei`: the stake, or undefined with the reason in `why`. `balance`: null when no wallet is known. */
+export const form = ({ move, stake, other, window, checking, wei, why, fees = 0n, balance = null }) => {
+  const need = wei === undefined ? 0n : wei + wei / 10n, lacks = balance !== null && need + fees > balance;
+  const says = why ? `<p class="warn" role="status">${WRONG[why]}</p>` : `<p class="small">You pay ${eth(need)} test ETH: the stake and a ${eth(need - wei)} deposit, back when you reveal. Don't reveal in time, and you lose both. ${
+    lacks ? `<b class="warn" role="status">Not enough: with fees ${eth(need + fees)}, you have ${eth(balance)}.</b>` : `Keep ${eth(fees)} more for fees.${balance === null ? "" : ` You have ${eth(balance)}.`}`}</p>`;
+  return stage("form", `<h1 tabindex="-1">Post a move</h1>${pick(move)}
+  <div class="field"><span>Stake</span>${other ? `<div class="range">${typed("stake", stake, "Your stake in test ETH", "0.0025")}<button type="button" class="round ring1" data-act="stake" data-value="0.001" aria-label="Back to the usual stakes">${ICONS.close}</button></div>`
+    : chips("Stake", STAKES.map((x) => [x, x]), stake, "stake").replace("</div>", '<button type="button" data-act="other-stake" aria-pressed="false">Other</button></div>')}</div>
   <div class="field"><span>Time to reveal</span>${chips("Time to reveal", [[14400, "4 hours"], [86400, "24 hours"]], window, "window")}</div>
-  <p class="small">You pay ${eth(wei + wei / 10n)} test ETH: the stake and a ${eth(wei / 10n)} deposit, back when you reveal. Don't reveal in time, and you lose both.</p>
-  ${actions(checking ? button("none", "Checking your balance…", "strong off") : button(move ? "send-post" : "none", move ? `Post ${NAMES[move].toLowerCase()}` : "Choose a move", move ? "strong" : "strong off"), button("random", "Choose for me"), button("board", "Back"))}`); };
+  ${says}
+  ${actions(checking ? button("none", "Checking your balance…", "strong off") : move && !why ? button("send-post", `Post ${NAMES[move].toLowerCase()}`, "strong") : button("none", move ? "Choose a stake" : "Choose a move", "strong off"), button("random", "Choose for me"), button("board", "Back"))}`); };
 
 const NUDGE = "Nothing opened? Your wallet may be locked. Click its icon at the top of your browser.";
 const SILENT = "It may be locked, or its window is hidden. Click its icon at the top of your browser, then try again.";
@@ -121,14 +149,15 @@ export const backup = { // a hidden move that is forgotten is lost money, so thi
     <input class="link" readonly value="${esc(code)}" aria-label="Backup code"><p class="small">This is not your wallet's key. We never ask for that.</p>
     ${actions(button("saved-code", safe ? "Done" : kept ? "I saved it" : "Copy or save it first", kept || safe ? "strong" : "strong off"), button("copy-code", copied ? "Copied" : "Copy code"), button("save-code", "Save as file"))}`,
   safe: ({ move, stake }) => `${mark("check")}${words("Backed up", "Your hidden moves can be brought back. Nothing has been paid yet.")}
-    ${actions(button("send-post", `Post ${move ? NAMES[move].toLowerCase() : ""} for ${esc(stake)}`, "strong"), button("post", "Change it"), button("board", "Back"))}`,
+    ${actions(button("send-post", `Post ${move ? NAMES[move].toLowerCase() : ""} for ${eth(stake)}`, "strong"), button("post", "Change it"), button("board", "Back"))}`,
 };
 
 // ---- claiming ----
-export const take = ({ game, checking }) => `${words(`Claim it for ${eth(game.stake)}`, `Their move is already locked in. The winner gets ${eth(2n * game.stake)}.`)}
+export const take = ({ game, games = 0, until, checking }) => `${words(`Claim it for ${eth(game.stake)}`, `Their move is already locked in. The winner gets ${eth(2n * game.stake)}.`)}
+  <p class="small">${clock(until, true)} left to take it. From ${short(game.poster)}, ${finished(games)}. ${hours(game.window)} to reveal.</p>
   <ol class="steps"><li><b>Claim the seat.</b> You pay ${eth(game.stake)}. Your wallet asks once.</li><li><b>Choose your move.</b> You have 30 minutes. Your wallet asks again.</li></ol>
   <p class="warn">Stay for step 2. Without a move in time, you lose the ${eth(game.stake)}.</p>
-  ${actions(checking ? button("none", "Checking your balance…", "strong off") : button("claim", `Claim for ${eth(game.stake)}`, "strong"), button("board", "Back"))}`;
+  ${actions(checking ? button("none", "Checking your balance…", "strong off") : button("claim", `Claim for ${eth(game.stake)}`, "strong"), button("only-poster", "All from this wallet"), button("board", "Back"))}`;
 
 export const move = ({ until, stake, chosen, near }) => `${alarm(until, near)}
   ${words("Send your move", `You claimed it. If no move arrives in time, you lose ${eth(stake)}.`)}${pick(chosen)}
@@ -229,7 +258,7 @@ const GAME = {
 };
 export const GAME_STATES = Object.keys(GAME);
 export const game = (g) => GAME[g.is](g);
-export const kindOf = (g) => ({ win: "is-win", "missed-win": "is-win", lose: "is-lose", "missed-lose": "is-lose", toolate: "is-lose", slept: "is-lose" })[g.is] ?? "";
+export const kindOf = (g) => ({ win: "is-win", "missed-win": "is-win", lose: "is-lose", "missed-lose": "is-lose", toolate: "is-lose", slept: "is-lose", draw: "is-draw" })[g.is] ?? "";
 export const enterCode = ({ wrong, until, near }) => `${alarm(until, near, true)}${words("Your backup code", wrong ? "That code doesn't open this move. Check it and try again." : "It starts with 0x. Never enter a wallet key or secret phrase here.")}
   <input class="link" id="code" autocomplete="off" spellcheck="false" placeholder="0x…" aria-label="Backup code">${actions(button("restore-code", "Open my move", "strong"), button("board", "Back"))}`;
 
