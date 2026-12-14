@@ -15,6 +15,7 @@ import { Wallets } from "./wallet.js";
 const $ = (id) => document.getElementById(id);
 const now = () => Date.now() / 1000;
 const SAVED = "otp-free";
+const TITLE = document.title; // search engines that run the page must find the title it came with
 const view = { tab: "play", mode: "free", copied: false, everConnected: false, leadPage: 1, voteKind: "free", cameAt: now(), acted: false };
 let net = null;
 let saved = null; // read before the game is made, because a new game replaces it
@@ -235,7 +236,7 @@ function refresh() {
   ask(pages?.dialog());
   view.clicked = false;
   view.title = urgent && urgent.is !== "claiming" ? urgent : null;
-  document.title = TITLES[game.phase] ? `${TITLES[game.phase]} · Open Trade Protocol` : "Open Trade Protocol";
+  document.title = TITLES[game.phase] ? `${TITLES[game.phase]} · Open Trade Protocol` : TITLE;
   clocks();
 }
 

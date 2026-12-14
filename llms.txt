@@ -1,0 +1,21 @@
+# Open Trade Protocol
+
+> Rock paper scissors between strangers, on the Base Sepolia test network. It is an experiment with no real money: test ETH is free and has no value.
+
+- Free games need no wallet and no account. They have no referee, so a player about to lose can leave.
+- Games for test ETH: one player posts a stake, a 10% deposit and the fingerprint of a hidden move. Another pays the same stake and has 30 minutes to send a move. The first then reveals within 4 or 24 hours. The winner gets both stakes.
+- Whoever misses a deadline loses what they put in to the other player.
+- The contracts have no owner and no admin key. They have not been audited by an outside firm.
+- The site has no tracking and no server of its own. It never asks for a wallet's private key or secret phrase.
+
+## Pages
+
+- [Play](https://gymnott1.github.io/open-trade-protocol/): the game. Needs JavaScript.
+- [How it works](https://gymnott1.github.io/open-trade-protocol/about.html): the rules in plain HTML.
+
+## Source
+
+- [Repository](https://github.com/Gymnott1/open-trade-protocol): contracts, website and tests, MIT licence.
+- [Design and known weaknesses](https://github.com/Gymnott1/open-trade-protocol/blob/main/MVP.md)
+- [Playing from the command line](https://github.com/Gymnott1/open-trade-protocol/blob/main/PLAY.md)
+- [The game's contract on Base Sepolia](https://base-sepolia.blockscout.com/address/0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219)

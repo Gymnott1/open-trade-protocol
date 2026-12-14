@@ -355,3 +355,12 @@ dialog form { display: grid; }
 @media (max-width: 699px) and (max-height: 639px) { .stage:has(> .live) .actions { flex-wrap: nowrap; } .stage:has(> .live) .actions > * { flex: 1 1 0; padding: 0 .5rem; } .live div { padding-block: .3rem; } }
 @media (max-width: 699px) and (max-height: 549px) { .stage:has(> .live) { gap: .4rem; } .stage:has(> .live) .trio .hand { --size: 3rem; } .stage:has(> .live) .words { gap: .2rem; } }
 @media (max-width: 699px) and (max-height: 499px) { .stage:has([data-act="find"]) .trio { display: none; } }
+
+/* ---- plain text: the page that explains, and the game's page without JavaScript ---- */
+.reading { display: block; }
+.plain { display: block; max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; text-align: left; overflow-wrap: anywhere; }
+.plain h1 { margin: .8rem 0 1rem; } .plain h2 { margin: 2rem 0 .4rem; font-size: 1.25rem; }
+.plain p, .plain li { margin: 0 0 .8rem; line-height: 1.6; } .plain ol { list-style: decimal; padding-left: 1.4rem; }
+.plain a:not(.button) { color: var(--accent); text-underline-offset: 3px; } .plain .button { min-width: 10rem; }
+.plain code { font-size: .88em; color: var(--muted); }
+@media (scripting: none) { #tabs, header .round { display: none; } }
