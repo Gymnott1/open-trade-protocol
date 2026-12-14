@@ -1,6 +1,7 @@
 // Test money: challenges on the chain, seen from one player. Knows nothing about the screen.
 // The chain is the only truth. What is saved here is the hidden move, and which transactions are on their way.
 import { Chain, DAY, GAS, HOURS4, MISSED, STATE, hashText, hex } from "./chain.js";
+import { answer, because } from "./wallet.js";
 
 export const MOVE_IDS = { rock: 1, paper: 2, scissors: 3 };
 export const MOVE_NAMES = [null, "rock", "paper", "scissors"];
@@ -50,6 +51,7 @@ export class Money {
   constructor({ chain, store, changed = () => {}, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
     Object.assign(this, { chain, store, changed, pause, me: null, provider: null, problem: null, loaded: false, complete: false });
     Object.assign(this, { games: new Map(), jobs: new Map(), balance: null, credit: 0n, price: 0n, poll: null, boardAt: 0, oldest: 0, running: false, asked: false });
+    this.patience = { quick: 2, window: 120 }; // seconds to wait for a wallet: for a fact, and for a decision of the player
     this.saved = { moves: {}, keys: {}, jobs: [], me: null, wallet: null, known: [], ...this.kept() };
     this.saved.jobs.forEach((j) => this.jobs.set(j.key, j));
     this.me = this.saved.me;
@@ -61,7 +63,10 @@ export class Money {
   merge() {
     const { moves, keys, known } = this.kept();
     this.saved.moves = { ...moves, ...this.saved.moves };
-    this.saved.keys = { ...this.saved.keys, ...keys };
+    for (const [who, entry] of Object.entries(keys ?? {})) {
+      const mine = this.saved.keys[who];
+      if (!mine || entry.safe !== false) this.saved.keys[who] = { ...entry, safe: entry.safe ?? (mine?.key === entry.key ? mine.safe : undefined) };
+    }
     this.saved.known = [...new Set([...this.saved.known, ...(known ?? [])])].slice(-5);
   }
 
@@ -214,15 +219,43 @@ export class Money {
       .filter((g) => stake === null || g.stake === stake);
   }
 
+  /** Everything here is counted from the challenges on the chain. Staked = paid out + held. Challenges taken back are left out of the money. */
   stats() {
     const now = this.chain.now();
-    const s = { open: 0, playing: 0, finished: 0, missed: 0, locked: 0n, staked: 0n, cancelled: 0 };
+    const s = { open: 0, moving: 0, revealing: 0, finished: 0, draws: 0, missed: 0, cancelled: 0, staked: 0n, paid: 0n, held: 0n, openStakes: 0n, biggest: 0n, biggestOpen: 0n, rock: 0, paper: 0, scissors: 0, wallets: 0, latest: null };
+    const wallets = new Set();
+    const larger = (a, b) => (a > b ? a : b);
+    let newest = -1;
     for (const g of this.games.values()) {
-      const pot = 2n * g.stake + g.stake / 10n;
-      if (g.state === STATE.POSTED) { if (now <= g.takeBy) s.open++; s.locked += g.stake + g.stake / 10n; }
-      else if (g.state === STATE.ACTIVE) { s.playing++; s.locked += pot; s.staked += pot; }
-      else if (g.taker) { s.staked += pot; if (g.shown) s.finished++; if (g.shown === MISSED) s.missed++; }
-      else s.cancelled++;
+      wallets.add(g.poster);
+      if (g.taker) wallets.add(g.taker);
+      const mine = g.stake + g.stake / 10n, pot = mine + g.stake;
+      if (g.state === STATE.CLOSED && !g.taker) { s.cancelled++; continue; }
+      s.biggest = larger(s.biggest, g.stake);
+      if (g.state === STATE.POSTED) {
+        s.held += mine;
+        if (now <= g.takeBy) { s.open++; s.openStakes += g.stake; s.biggestOpen = larger(s.biggestOpen, g.stake); }
+      } else if (g.state === STATE.ACTIVE) {
+        s.held += pot;
+        if (now > g.due) s.missed++; else if (g.move) s.revealing++; else s.moving++;
+      } else {
+        s.paid += pot;
+        if (!g.shown) continue; // ended by agreement
+        s.finished++;
+        if (g.shown === MISSED) s.missed++;
+        else {
+          if (g.shown === g.move) s.draws++;
+          for (const m of [g.move, g.shown]) s[MOVE_NAMES[m]]++;
+        }
+        const when = g.shown === MISSED ? g.due : g.due - g.window; // the moment of the taker's move, or of the missed deadline
+        if (when > newest || (when === newest && g.id > s.latest.id)) { newest = when; s.latest = g; }
+      }
+    }
+    s.staked = s.paid + s.held;
+    s.wallets = wallets.size;
+    if (s.latest) {
+      const { shown, move } = s.latest, result = (shown - move + 3) % 3;
+      s.latest = shown === MISSED ? { missed: true } : result === 0 ? { draw: MOVE_NAMES[move] } : { won: MOVE_NAMES[result === 1 ? shown : move], lost: MOVE_NAMES[result === 1 ? move : shown] };
     }
     return s;
   }
@@ -263,28 +296,52 @@ export class Money {
   }
 
   // ---- sending ----
+  /** Wallets approve accounts for each site, and that can change at any moment. So before every signature and payment: may I still use this account?
+   *  If the wallet now allows another one, the page changes to it and stops, because backup and balance belong to an account. */
+  async allowed() {
+    const { provider, patience } = this;
+    if (!provider) throw because("locked");
+    const same = (e) => (e.why === "slow" ? [] : Promise.reject(e)); // a locked wallet does not answer this, but it opens for the next question
+    let list = await answer(provider, "eth_accounts", null, patience.quick).catch(same);
+    if (!list?.length) list = await answer(provider, "eth_requestAccounts", null, patience.window);
+    if (provider !== this.provider) throw because("account");
+    const now = (list ?? []).map((a) => a.toLowerCase());
+    if (now.includes(this.me)) return;
+    if (!now.length) throw because("locked");
+    this.use(now[0], provider).catch(() => {});
+    throw because("account");
+  }
+
   /** Asks the wallet. `key` says what it is for, such as "move:7": one of each at a time. */
   async send(key, request, more = {}) {
     const job = { key, what: key.split(":")[0], id: Number(key.split(":")[1]) || null, request, step: "wallet", since: this.chain.clock(), from: this.me, ...more };
     this.jobs.set(key, job);
     this.changed();
     const current = () => this.jobs.get(key) === job;
-    try {
-      if (!this.provider) throw Object.assign(new Error("no wallet"), { why: "locked" });
-      const on = Number(await this.provider.request({ method: "eth_chainId" }));
-      if (on !== this.chain.chainId) throw Object.assign(new Error("other network"), { why: "network" });
-      const { gas, ...rest } = request;
-      const hash = await this.provider.request({ method: "eth_sendTransaction", params: [{ from: this.me, value: "0x0", ...rest, gas: hex(gas), chainId: hex(this.chain.chainId) }] });
-      // Also when the player went elsewhere on the page meanwhile: what the wallet sent is on its way.
-      Object.assign(job, { hash, step: "sent", at: this.chain.clock(), forwarded: false });
-      if (!current()) { const other = this.jobs.get(key); if (other?.hash) return; this.jobs.set(key, job); }
+    /** Also when the page stopped waiting, or the player went elsewhere: what the wallet sent is on its way. */
+    const sent = (hash) => {
+      if (!current()) { if (this.jobs.get(key)?.hash) return undefined; this.jobs.set(key, job); }
+      Object.assign(job, { hash, step: "sent", at: this.chain.clock(), forwarded: false, why: undefined });
       this.keep();
       this.changed();
-      await this.look();
+      return this.look();
+    };
+    try {
+      const { provider, patience } = this;
+      await this.allowed();
+      if (Number(await answer(provider, "eth_chainId", null, patience.quick)) !== this.chain.chainId) throw because("network");
+      if (!current()) return undefined;
+      const { gas, ...rest } = request;
+      const asked = provider.request({ method: "eth_sendTransaction", params: [{ from: this.me, value: "0x0", ...rest, gas: hex(gas), chainId: hex(this.chain.chainId) }] }).then(sent);
+      asked.catch(() => {});
+      let timer;
+      const late = new Promise((_, no) => { timer = setTimeout(() => no(because("slow")), patience.window * 1000); });
+      return await Promise.race([asked, late]).finally(() => clearTimeout(timer));
     } catch (e) {
-      if (!current()) return;
-      this.fail(job, e.why ?? reason(e), e.message);
+      if (!current() || job.hash) return undefined;
+      this.fail(job, reason(e), e.message);
       if (job.why === "other") await this.look(); // the chain may explain it, for example that someone was faster
+      return undefined;
     }
   }
 
@@ -375,10 +432,10 @@ export class Money {
   collect() { return this.send("collect", this.chain.withdraw(), { amount: String(this.credit) }); }
   vote(likes) { return this.send("vote", this.chain.vote(likes), { likes }); }
 
-  /** The move is saved before anything is sent. Without it the poster would lose by deadline. */
+  /** The move is saved before anything is sent, and only with a backup the player has confirmed. Without it the poster would lose by deadline. */
   async post(move, stake, window) {
-    const key = this.saved.keys[this.me]?.key;
-    if (!key) throw new Error("set up the backup first");
+    const { key, safe } = this.backup ?? {};
+    if (!key || !safe) throw Object.assign(new Error("set up the backup first"), { why: "backup" });
     const label = random32();
     const secret = secretFor(key, label);
     const print = this.chain.fingerprint(this.me, window, MOVE_IDS[move], secret);
@@ -405,16 +462,18 @@ export class Money {
     try {
       const own = await this.chain.askAll(this.chain.page(game.id + 1, 1));
       const { to, data } = this.chain.view(this.chain.board, "page(uint256,uint256)", game.id + 1, 1)[1];
-      const other = await this.provider.request({ method: "eth_call", params: [{ to, data }, "latest"] });
+      const other = await answer(this.provider, "eth_call", [{ to, data }, "latest"], 15);
       if (!own.length || ![...own, other].every((x) => typeof x === "string" && Chain.games(x)[0]?.move > 0)) return failed("early");
     } catch (e) { return failed(reason(e) === "other" ? "early" : reason(e)); }
     return this.send(key, this.chain.reveal(game.id, MOVE_IDS[mine.move], mine.secret), { move: mine.move });
   }
 
   // ---- getting a hidden move back on another device ----
+  /** `safe`: the player has confirmed that it is kept somewhere else too, or the wallet can make it again. */
   get backup() {
     if (!this.saved.keys[this.me]) this.merge();
-    return this.saved.keys[this.me] ?? null;
+    const b = this.saved.keys[this.me];
+    return b ? { ...b, safe: b.safe ?? b.kind === "wallet" } : null;
   }
 
   message() {
@@ -422,27 +481,44 @@ export class Money {
   }
 
   async signature() {
+    const { me } = this;
+    await this.allowed();
     const text = `0x${[...new TextEncoder().encode(this.message())].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-    return this.provider.request({ method: "personal_sign", params: [text, this.me] });
+    const signed = await answer(this.provider, "personal_sign", [text, me], this.patience.window);
+    if (me !== this.me) throw because("account");
+    return signed;
+  }
+
+  /** Accounts that are contracts cannot give the same signature again. Asks our own server, not the wallet. */
+  async plainAccount() {
+    const [code] = await this.chain.ask([["eth_getCode", this.me, "latest"]]);
+    return code === "0x";
   }
 
   /** Two signatures of the same text must be equal, or the wallet cannot bring the secret back later. */
-  async backupWithWallet() {
-    const [account] = await this.chain.ask([["eth_getCode", this.me, "latest"]]);
-    if (account !== "0x") return this.backupWithCode("wallet");
-    const [one, two] = [await this.signature(), await this.signature()];
+  backupWithSignatures(one, two) {
     if (one !== two) return this.backupWithCode("wallet");
-    this.saveKey({ key: hashText(one), kind: "wallet" });
+    this.saveKey({ key: hashText(one), kind: "wallet", safe: true });
     return this.backup;
   }
 
+  /** Needs no wallet at all. Nothing can be posted with it until backupSaved(). */
   backupWithCode(why = null) {
-    this.saveKey({ key: random32(), kind: "code", why });
+    this.saveKey({ key: random32(), kind: "code", why, safe: false });
     return this.backup;
+  }
+
+  backupSaved() {
+    const entry = this.saved.keys[this.me];
+    if (entry) entry.safe = true;
+    this.keep();
+    this.changed();
   }
 
   saveKey(entry) {
-    if (!this.backup) this.saved.keys[this.me] = entry; // one for good: an earlier code must go on working
+    const now = this.backup && this.saved.keys[this.me];
+    // One for good: an earlier code must go on working. Only a code that was never confirmed has opened nothing yet, so a wallet may take its place.
+    if (!now || (now.safe === false && entry.kind === "wallet")) this.saved.keys[this.me] = entry;
     this.keep();
     this.changed();
   }
@@ -456,7 +532,7 @@ export class Money {
     const move = Object.keys(MOVE_IDS).find((m) => this.chain.fingerprint(game.poster, game.window, MOVE_IDS[m], secret) === game.fingerprint);
     if (!move) return false;
     this.saved.moves[game.fingerprint] = { move, secret, at: Math.floor(this.chain.clock()) };
-    if (!this.backup) this.saved.keys[this.me] = { key, kind: "code", why: "restored" };
+    if (!this.backup) this.saved.keys[this.me] = { key, kind: "code", why: "restored", safe: true };
     this.keep();
     this.changed();
     return true;
@@ -467,10 +543,13 @@ export class Money {
 
 const secretFor = (key, label) => hashText(`${key} ${label}`);
 
-/** Why a wallet did not send something. */
+/** Why a wallet did not do something. */
 export function reason(e) {
   const text = `${e?.message} ${e?.data?.message ?? ""}`;
-  if (e?.code === 4001 || /user (rejected|denied)|rejected the request/i.test(text)) return "refused";
+  if (e?.why) return e.why;
+  if (e?.code === 4001 || /user (rejected|denied|declined)|rejected the request/i.test(text)) return "refused";
+  if (e?.code === 4100 || /not been authorized|unauthorized/i.test(text)) return "unapproved";
+  if (/already (pending|processing)/i.test(text)) return "busy";
   if (/insufficient funds|enough funds/i.test(text)) return "funds";
   if (e?.code === 4900 || e?.code === 4901) return "network";
   return "other";

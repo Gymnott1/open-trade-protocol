@@ -180,6 +180,14 @@ It reads the chain through its own connection, not the wallet's, and counts ever
 
 **The reveal:** the page opens on it when a poster returns. The secret is sent only if every server on the site's list that works, and the wallet's connection, show the taker's move. MetaMask often uses the same server as the site, so one answer of ours would not be enough. One lying server cannot get the secret early. It can if the site's other server is down at that moment, or if both lie together.
 
+**The wallet** (two wallets in one browser; the first version failed here):
+
+- The page uses the wallet the player chose and listens to no other. Before every signature and every payment it asks that wallet which account is approved now. If it is another one, the page stops, says so, and pays nothing.
+- Each question to a wallet has a time limit of two minutes, a way to cancel, and a sentence that says what to do. A locked MetaMask doesn't answer at all, so after ten seconds the page says where to click.
+- Each wallet window follows a press on the page. Wallets may not open one otherwise.
+- Nothing can be paid before the backup is done: two equal signatures, or a code that was copied or saved as a file. The code needs no signature. The check is in the paying function itself, not only in the buttons.
+- If the player approves a payment after the page stopped waiting, it still counts, once. The contract refuses the same hidden move twice.
+
 ### What can be faked, and for how much
 
 | Number | Cost to fake | What protects it |
@@ -187,6 +195,8 @@ It reads the chain through its own connection, not the wallet's, and counts ever
 | Open challenges | The stake is locked, and can be cancelled | At most 3 per wallet on the board. The stats count them all |
 | Games, staked ETH, wins, ranking | ✔ 0.0000038 in fees per fake win | Nothing. The page says so |
 | "On the Play page" | Nothing | Nothing. The page says "approximate" |
+| Biggest open stake, total staked | The stake is locked and can be cancelled: about 0.000002 in fees. Cancelled ones leave the total | Nothing |
+| Latest result, moves played | ✔ 0.0000038 in fees per fake game | Nothing |
 | Wallet votes | ✔ 0.0000004 in fees per vote | Nothing beyond one per wallet. The page says so |
 | Free votes | ✔ Nothing | Nothing. The page says "unverified" |
 

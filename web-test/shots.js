@@ -35,6 +35,13 @@ const CHECK = `(() => {
   }
   const rows = [...document.querySelectorAll("#stage .stage > *")].filter(shown).map((e) => e.getBoundingClientRect());
   rows.forEach((r, i) => { if (i && r.top < rows[i - 1].bottom - 1) bad.push("overlap in row " + i); });
+  // One grid: the switch, the heading, the stakes and the list begin at the same left edge, and every button is equally high.
+  const edge = (q) => { const e = document.querySelector(q); return e && shown(e) ? Math.round(e.getBoundingClientRect().left) : null; };
+  const lefts = ["#modes > *", "#stage .board .above > h1", "#stage .cards", "#stage .head", "#stage .own"].map(edge).filter((x) => x !== null);
+  if (document.querySelector("#modes > .modes") && document.querySelector("#stage .board") && new Set(lefts).size > 1) bad.push("not on one line: " + lefts);
+  const top = (q) => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); };
+  if (W >= 1000 && top("#side .head") !== null && Math.abs(top("#side .head") - top("#modes > *")) > 2) bad.push("the side heading is not beside the switch");
+  for (const e of inside.querySelectorAll(".button")) if (shown(e) && Math.abs(e.getBoundingClientRect().height - 48) > .6) bad.push("another height: " + Math.round(e.getBoundingClientRect().height) + " " + name(e));
   if (!/Test network/i.test(document.querySelector(".network").innerText) || !shown(document.querySelector(".network"))) bad.push("no test network label");
   return [...new Set(bad)];
 })()`;

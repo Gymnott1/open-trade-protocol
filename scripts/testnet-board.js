@@ -27,6 +27,7 @@ function secondWallet(provider) {
 /** What a website sees of a browser wallet. */
 const asWallet = (wallet, sent) => ({
   async request({ method, params = [] }) {
+    if (method === "eth_accounts" || method === "eth_requestAccounts") return [wallet.address];
     if (method !== "eth_sendTransaction") return wallet.provider.send(method, params);
     const [{ gas, from, chainId, ...t }] = params;
     const { hash } = await wallet.sendTransaction({ ...t, gasLimit: gas });
@@ -109,7 +110,7 @@ async function main() {
     let game = unfinished();
     if (game) console.log(`Going on with challenge ${game.id}`);
     else {
-      if (!poster.money.backup) poster.money.backupWithCode();
+      if (!poster.money.backup) { poster.money.backupWithCode(); poster.money.backupSaved(); } // kept in .secrets/
       await step(poster, "post", () => "post", () => poster.money.post(MOVES.poster, STAKE, HOURS4));
       game = poster.money.games.get(poster.money.posted.id);
       console.log(`Challenge ${game.id}, stake ${eth(game.stake)} test ETH`);

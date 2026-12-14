@@ -1,9 +1,9 @@
 // Which test-money screen is shown, and what its buttons do. The engine (money.js) knows the games, the screens only draw.
 import { STATE } from "./chain.js";
-import { MOVE_NAMES, shares, URGENT } from "./money.js";
+import { MOVE_NAMES, reason, shares, URGENT } from "./money.js";
 import * as show from "./money-screens.js";
 import { randomHex } from "./protocol.js";
-import { onNetwork, switchNetwork } from "./wallet.js";
+import { answer, useNetwork } from "./wallet.js";
 
 const GAME_JOBS = ["claim", "move", "reveal", "finish", "cancel"];
 const wei = (text) => BigInt(Math.round(Number(text) * 1e6)) * 10n ** 12n;
@@ -11,9 +11,11 @@ const randomMove = () => { let n; do { [n] = crypto.getRandomValues(new Uint8Arr
 
 export class MoneyView {
   /** goto() brings the test-money page to the front; say(text) is read out by screen readers. */
-  constructor({ money, wallets, deployment, changed, goto, say }) {
-    Object.assign(this, { money, wallets, deployment, changed, goto, say });
+  constructor({ money, wallets, deployment, changed, goto, say, copy = async () => true, save = () => true }) {
+    Object.assign(this, { money, wallets, deployment, changed, goto, say, copy, save });
     Object.assign(this, { at: "board", id: null, filter: "", page: 1, minePage: 1, form: { move: null, stake: "0.001", window: 86400 }, chosen: {}, announced: new Set(), tried: new Set(), copied: false });
+    /** wallet: the one in use. asking: the question in the middle of the page, about connecting. */
+    Object.assign(this, { wallet: null, asking: null, turn: null });
   }
 
   open(at, more = {}) {
@@ -22,7 +24,7 @@ export class MoneyView {
   }
 
   // ---- what must not be missed ----
-  jobOf(id) { return GAME_JOBS.map((what) => this.money.jobs.get(`${what}:${id}`)).find((j) => j && j.from === this.money.me); }
+  jobOf(id) { return GAME_JOBS.map((what) => this.money.jobs.get(`${what}:${id}`)).find((j) => j && (j.from === this.money.me || j.why === "account")); }
   claiming() { return [...this.money.jobs.values()].find((j) => j.what === "claim" && j.step !== "failed" && j.from === this.money.me); }
 
   alert() {
@@ -67,14 +69,17 @@ export class MoneyView {
     const waiting = (job, g) => {
       const until = g?.until && this.local(g.until);
       const near = g && g.until - money.chain.now() < (job.what === "move" ? 300 : 3600);
-      return job.step === "failed" ? at(`trouble ${job.key} ${job.why}`, show.trouble({ job, until, near, network: this.deployment.name }))
-        : at(`wait ${job.key} ${job.step}`, show.waiting({ job, until, near, link: this.link(job), slow: job.step === "wallet" && money.chain.clock() - job.since > 10 }));
+      return job.step === "failed" ? at(`trouble ${job.key} ${job.why}`, show.trouble({ job, until, near, network: this.deployment.name, account: money.me, wallet: this.wallet?.name }))
+        : at(`wait ${job.key} ${job.step}`, show.waiting({ job, until, near, link: this.link(job), slow: job.step === "wallet" && this.slow(job.since) }));
     };
     if (this.at === "form") return { key: "form", html: show.form({ ...this.form, checking: this.checking }) };
+    const pay = { move: this.form.move, stake: this.form.stake };
     if (this.at === "backup") return at("backup", show.backup.ask());
-    if (this.at === "signing") return at("signing", show.backup.signing());
-    if (this.at === "code") return at("code", show.backup.code({ code: money.backup.key, why: money.backup.why, copied: this.copied }), "tight");
-    if (this.at === "wallet") return at(`wallet ${this.step}`, show.wallets[this.step]({ names: this.names ?? [], network: this.deployment.name }));
+    if (this.at === "signing") return at(`signing ${this.n}`, show.backup.signing({ n: this.n, slow: this.slow(this.since), wallet: this.wallet?.name }));
+    if (this.at === "sign-again") return at("sign-again", show.backup.again());
+    if (this.at === "sign-trouble") return at(`sign-trouble ${this.why}`, show.backup.trouble({ wallet: this.wallet?.name, why: this.why, text: this.text, account: money.me, n: this.n, restoring: this.restoring }));
+    if (this.at === "code") return at("code", show.backup.code({ code: money.backup.key, why: money.backup.why, copied: this.copied, safe: money.backup.safe, kept: this.kept }), "tight");
+    if (this.at === "safe") return at("safe", show.backup.safe(pay));
     if (this.at === "poor") return at("poor", show.poor({ ...this.poor, address: money.me, copied: this.copied }));
     if (this.at === "job") {
       const job = money.jobs.get(this.key);
@@ -100,68 +105,147 @@ export class MoneyView {
     return at(`${g.is} ${g.id}`, show.game(g), show.kindOf(g));
   }
 
-  board(fit, alert) {
+  board(fit) {
     const { money } = this;
     const all = money.open(this.filter ? wei(this.filter) : null);
     const pages = Math.max(1, Math.ceil(all.length / fit.cards));
     this.page = Math.min(this.page, pages);
     const now = money.chain.now();
     const games = all.slice((this.page - 1) * fit.cards, this.page * fit.cards).map((g) => ({ ...g, own: g.poster === money.me, age: Math.max(0, now - (g.takeBy - (g.window === 14400 ? 14400 : 7 * 86400))) }));
-    return show.board({ games, stake: this.filter, page: this.page, pages, count: money.mine().filter((g) => [...URGENT, "pot", "unwanted"].includes(g.is)).length, loaded: money.loaded, problem: money.problem, alert });
+    return show.board({ games, stake: this.filter, page: this.page, pages, count: money.mine().filter((g) => [...URGENT, "pot", "unwanted"].includes(g.is)).length, loaded: money.loaded, problem: money.problem });
   }
 
-  mine(fit, title) {
+  mine(fit) {
     const all = this.money.me ? this.money.mine() : [];
     const pages = Math.max(1, Math.ceil(all.length / fit.mine));
     this.minePage = Math.min(this.minePage, pages);
     return show.mine({ games: all.slice((this.minePage - 1) * fit.mine, this.minePage * fit.mine).map((g) => this.describe(g)).map((g) => ({ ...g, is: g.is === "lost" ? "reveal" : g.is })),
-      page: this.minePage, pages, credit: this.money.credit, me: this.money.me, collecting: this.money.jobs.has("collect"), title });
+      page: this.minePage, pages, credit: this.money.credit, me: this.money.me, wallet: this.money.provider ? this.wallet?.name ?? "Wallet" : null, collecting: this.money.jobs.has("collect") });
   }
 
   // ---- the wallet ----
-  /** Runs `next` once a wallet on the right network is connected. */
-  async withWallet(next) {
+  /** Waiting long enough to say that the wallet may be locked or hidden. */
+  slow(since) { return this.money.chain.clock() - since > this.money.patience.window / 12; }
+
+  /** The window in the middle of the page, or null. */
+  dialog() {
+    const { asking: a } = this;
+    if (!a) return null;
+    const more = this.wallets.list().length > 1;
+    return { key: `${a.step} ${a.why ?? ""}`, html: show.wallets[a.step]({ ...a, name: a.wallet?.name, slow: a.since && this.slow(a.since), network: this.deployment.name, more, names: this.names ?? [], now: this.money.provider ? this.names?.indexOf(this.wallet?.name) : -1 }) };
+  }
+
+  /** Runs `next` once a wallet on the right network is connected. If that took longer than a second, the player was asked something, and `next` runs only if it asks the wallet nothing:
+   *  wallets open their window only right after a click on the page, so paying and signing then need a press of their own. */
+  async withWallet(next, { asksNothing = false } = {}) {
     if (this.money.provider) return next();
-    this.next = next;
-    const list = this.wallets.list();
+    this.next = { run: next, asksNothing, at: this.money.chain.clock() };
+    const list = this.wallets.list(), known = list.find((w) => w.id === this.money.saved.wallet);
+    if (known || list.length === 1) return this.connect(known ?? list[0]);
+    return this.choose(list);
+  }
+
+  choose(list = this.wallets.list()) {
     this.names = list.map((w) => w.name);
-    if (!list.length) return this.open("wallet", { step: "none" });
-    const known = list.find((w) => w.id === this.money.saved.wallet);
-    if (list.length > 1 && !known) return this.open("wallet", { step: "choose" });
-    return this.connect(known ?? list[0]);
+    this.asking = { step: list.length ? "choose" : "none" };
+    this.changed();
   }
 
   async connect(wallet) {
-    this.candidate = wallet;
-    const back = { at: this.at, id: this.id };
-    this.open("wallet", { step: "open" });
+    const { money } = this, { provider } = wallet;
+    const turn = this.asking = { step: "open", wallet, since: money.chain.clock() };
+    const here = () => this.asking === turn; // not cancelled, and no other wallet chosen since
+    this.changed();
     try {
-      const [address] = await wallet.provider.request({ method: "eth_requestAccounts" });
-      if (!address) throw new Error("no account");
-      if (!(await onNetwork(wallet.provider, this.money.chain.chainId)) && !(await switchNetwork(wallet.provider, this.deployment))) return this.open("wallet", { step: "network" });
-      this.watch(wallet.provider);
-      await this.money.use(address, wallet.provider, wallet.id);
-      if (this.at === "wallet") this.open(back.at === "wallet" ? "board" : back.at, { id: back.id });
+      const first = await answer(provider, "eth_requestAccounts", null, money.patience.window);
+      if (!here()) return undefined;
+      if (!first?.length) throw Object.assign(new Error("no account"), { why: "refused" });
+      Object.assign(turn, { step: "network", since: money.chain.clock() });
+      this.changed();
+      await useNetwork(provider, this.deployment, money.patience);
+      // The account may have been changed while the network question was open. What counts is what the wallet allows now.
+      const now = await answer(provider, "eth_accounts", null, money.patience.quick);
+      if (!here()) return undefined;
+      if (!now?.length) throw Object.assign(new Error("no account"), { why: "refused" });
+      this.watch(wallet);
+      const changed = now[0].toLowerCase() !== money.me;
+      money.use(now[0], provider, wallet.id).catch(() => {});
+      this.asking = null;
+      if (changed) this.leaveAccount();
+      this.say(`${wallet.name} is connected`);
+      this.changed();
       const { next } = this;
       this.next = null;
-      await next?.();
-    } catch { this.open("wallet", { step: "refused" }); }
+      const samePress = next && money.chain.clock() - next.at < 1;
+      return samePress || next?.asksNothing ? await next.run(samePress) : undefined;
+    } catch (e) {
+      if (!here()) return undefined;
+      this.asking = { step: "trouble", wallet, why: reason(e), text: e.message };
+      return this.changed();
+    }
   }
 
-  /** On opening the page: if the wallet already knows this site, no question is asked. */
+  /** On opening the page: if the wallet already knows this site, no question is asked. A locked wallet answers when it is unlocked, perhaps much later. */
   async reconnect() {
     const wallet = this.wallets.list().find((w) => w.id === this.money.saved.wallet);
     if (!wallet) return;
-    const [address] = await wallet.provider.request({ method: "eth_accounts" }).catch(() => []);
-    if (!address) return;
-    this.watch(wallet.provider);
+    const [address] = (await wallet.provider.request({ method: "eth_accounts" }).catch(() => null)) ?? [];
+    if (!address || this.money.provider || this.asking) return;
+    this.watch(wallet);
     await this.money.use(address, wallet.provider, wallet.id);
   }
 
-  watch(provider) {
-    if (this.watched === provider) return;
-    this.watched = provider;
-    provider.on?.("accountsChanged", ([address]) => { this.money.use(address, provider); this.open("board"); });
+  /** Listens to the wallet in use and to no other. Wallets report things by themselves, also long after the player has moved on. */
+  watch(wallet) {
+    this.wallet = wallet;
+    if ((this.watched ??= new Set()).has(wallet.provider)) return;
+    this.watched.add(wallet.provider);
+    wallet.provider.on?.("accountsChanged", (list) => this.heard(wallet.provider, list));
+  }
+
+  heard(provider, list) {
+    const { money } = this;
+    if (provider !== this.wallet?.provider || this.asking?.wallet) return; // connect() asks again at its end
+    const address = list?.[0]?.toLowerCase();
+    if (!address) { money.use(null, null).catch(() => {}); return; } // locked or disconnected. The next step connects again.
+    if (address === money.me && money.provider) return; // some wallets repeat themselves
+    const other = address !== money.me;
+    money.use(address, provider, this.wallet.id).catch(() => {});
+    if (other) this.leaveAccount();
+  }
+
+  /** Backup, balance and payment belong to one account, so what was begun with another one stops here. */
+  leaveAccount() {
+    if (["signing", "sign-again", "safe", "code"].includes(this.at)) this.open("sign-trouble", { why: "account", restoring: false });
+    else if (["backup", "poor"].includes(this.at)) this.open("form");
+    else this.changed();
+  }
+
+  /** One signature for one press. Both must be equal. */
+  async sign(n) {
+    const { money } = this, turn = this.turn = {};
+    const here = () => this.turn === turn && this.at === "signing";
+    this.open("signing", { n, since: money.chain.clock(), restoring: false });
+    try {
+      if (n === 1 && !(await money.plainAccount())) { if (here()) { money.backupWithCode("wallet"); this.open("code", { kept: false }); } return; }
+      const signed = await money.signature();
+      if (!here()) return;
+      if (n === 1) { this.first = signed; this.open("sign-again"); return; }
+      const { kind } = money.backupWithSignatures(this.first, signed);
+      this.first = null;
+      this.open(kind === "wallet" ? "safe" : "code", { kept: false });
+    } catch (e) { if (here()) this.open("sign-trouble", { why: reason(e), text: e.message }); }
+  }
+
+  /** Gets a hidden move back with the wallet that made the backup. */
+  async restoreWithWallet() {
+    const { money, id } = this, turn = this.turn = {};
+    const here = () => this.turn === turn && this.at === "signing";
+    this.open("signing", { n: 0, since: money.chain.clock(), restoring: true });
+    try {
+      const ok = await money.restoreWithWallet(this.raw());
+      if (here()) this.open(ok ? "game" : "enter-code", { id, wrong: false });
+    } catch (e) { if (here()) this.open("sign-trouble", { why: reason(e), text: e.message, restoring: true }); }
   }
 
   /** Enough money for all steps? If not, says so before anything is paid. */
@@ -181,16 +265,17 @@ export class MoneyView {
     }
   }
 
-  async post() {
-    const { move, stake, window } = this.form;
-    if (!move || this.checking) return;
-    await this.withWallet(async () => {
-      if (!(await this.check(wei(stake) * 11n / 10n, "post", ["post", "reveal"]))) return;
-      if (!this.money.backup) return this.open("backup");
-      this.open("job", { key: "post" });
-      const sending = this.money.post(move, wei(stake), window);
-      await sending.catch((e) => { const job = { key: "post", what: "post", from: this.money.me }; this.money.jobs.set("post", job); this.money.fail(job, e.why ?? "other", e.message); });
-    });
+  /** In this order: wallet, balance, backup, and only then, with a press of its own, the payment. */
+  async post(pressed = true) {
+    const { money } = this, { move, stake, window } = this.form;
+    if (!move || this.checking) return undefined;
+    if (!money.provider) return this.withWallet((samePress) => this.post(samePress), { asksNothing: true });
+    if (!(await this.check(wei(stake) * 11n / 10n, "post", ["post", "reveal"]))) return undefined;
+    const { backup } = money;
+    if (!backup?.safe) return backup?.kind === "code" ? this.open("code", { kept: false }) : this.open("backup");
+    if (!pressed) return this.open("safe");
+    this.open("job", { key: "post" });
+    return money.post(move, wei(stake), window).catch((e) => { const job = { key: "post", what: "post", from: money.me }; money.jobs.set("post", job); money.fail(job, reason(e), e.message); });
   }
 
   raw() { return this.money.games.get(this.id); }
@@ -213,10 +298,13 @@ export class MoneyView {
       stake: ({ value }) => { this.form.stake = value; },
       window: ({ value }) => { this.form.window = Number(value); },
       "send-post": () => this.post(),
-      "backup-wallet": async () => { this.open("signing"); try { const b = await money.backupWithWallet(); if (this.at !== "signing") return; if (b.kind === "code") this.open("code"); else await this.post(); } catch { if (this.at === "signing") this.open("backup"); } },
-      "backup-code": () => { money.backupWithCode(); this.open("code"); },
-      "show-code": () => this.open("code"),
-      "saved-code": () => (this.form.move ? this.post() : this.open("mine")),
+      "backup-wallet": () => this.sign(1),
+      "sign-again": () => this.sign(2),
+      "backup-code": () => { money.backupWithCode(); this.open("code", { kept: false }); },
+      "show-code": () => this.open("code", { kept: true }),
+      "copy-code": async () => { if (await this.copy(money.backup.key)) { Object.assign(this, { copied: true, kept: true }); this.say("Copied"); this.changed(); } },
+      "save-code": () => { if (this.save("open-trade-backup-code.txt", `${money.backup.key}\n\nOpens the hidden moves of ${money.me} on the test board ${money.chain.board}. Show it to nobody. It is not a wallet key.\n`)) { this.kept = true; this.changed(); } },
+      "saved-code": () => { if (money.backup?.safe) return this.open("mine"); if (!this.kept) return undefined; money.backupSaved(); return this.open(this.form.move ? "safe" : "mine"); },
       take: ({ id }) => this.open("take", { id: Number(id) }),
       claim: () => { if (this.checking) return; const game = this.raw(); return this.withWallet(async () => {
         if (game.poster === money.me) return this.open("game", { id: game.id });
@@ -232,11 +320,18 @@ export class MoneyView {
       collect: () => this.withWallet(() => { this.open("job", { key: "collect" }); return money.collect(); }),
       recheck: async () => { const { what, amount, steps } = this.poor; if (await this.check(amount, what, steps)) { if (what === "post") return this.post(); this.open("take"); } },
       again: () => { const key = job(); if (key) return this.withWallet(() => money.again(key)); },
+      "change-wallet": () => this.choose(),
+      "close-ask": () => { this.asking = null; this.next = null; },
+      "ask-again": () => (this.asking?.wallet ? this.connect(this.asking.wallet) : this.choose()),
       "drop-job": () => { const key = job(); money.forget(key); if (key === "post") this.open("form"); else if (key?.startsWith("claim")) this.open(this.raw()?.state === STATE.POSTED ? "take" : "board"); else if (key === "collect") this.open("board"); },
       connect: () => this.withWallet(() => {}),
-      wallet: ({ value }) => this.connect(this.wallets.list()[Number(value)]),
-      switch: async () => { const provider = money.provider ?? this.candidate?.provider; try { await switchNetwork(provider, this.deployment); } catch { return; } const key = job(); if (key) return money.again(key); return this.connect(this.candidate); },
-      "restore-wallet": () => this.withWallet(async () => { const id = this.id; this.open("game", { id }); const ok = await money.restoreWithWallet(this.raw()).catch(() => false); if (!ok) this.open("enter-code", { id, wrong: false }); }),
+      wallet: ({ value }) => { const wallet = this.wallets.list()[Number(value)]; if (wallet) return this.connect(wallet); },
+      switch: async () => {
+        const failed = money.jobs.get(job());
+        try { await useNetwork(money.provider, this.deployment, money.patience); if (failed) failed.why = "switched"; } catch (e) { const why = reason(e); this.say("The network is still the wrong one"); if (failed && why === "slow") failed.why = "slow"; }
+        this.changed();
+      },
+      "restore-wallet": () => this.withWallet(() => this.restoreWithWallet()),
       "enter-code": () => this.open("enter-code", { wrong: false }),
       "restore-code": async () => { const text = document.getElementById("code").value.trim().toLowerCase(); const ok = await money.restore(this.raw(), text).catch(() => false); this.open(ok ? "game" : "enter-code", { wrong: !ok }); },
     };

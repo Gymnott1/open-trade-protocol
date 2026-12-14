@@ -15,6 +15,7 @@ class Wallet {
   constructor(signer) { Object.assign(this, { signer, mode: "send", asked: [], held: new Map() }); }
   async request({ method, params = [] }) {
     this.asked.push(method);
+    if (method === "eth_accounts" || method === "eth_requestAccounts") return [this.signer.address]; // the account this wallet allows
     if (method === "eth_sendTransaction") {
       if (this.mode === "refuse") throw Object.assign(new Error("User rejected the request."), { code: 4001 });
       if (this.mode === "drop") return ethers.hexlify(ethers.randomBytes(32));
@@ -58,8 +59,10 @@ async function player({ money = "1", store = memory(), fetch } = {}) {
 }
 const game = (p, id) => p.m.games.get(id);
 const see = async (...ps) => { for (const p of ps) { await p.m.readBoard(); await p.m.look(); } };
+const withCode = (p) => { p.m.backupWithCode(); p.m.backupSaved(); return p.m.backup; };
+const withWallet = async (p) => p.m.backupWithSignatures(await p.m.signature(), await p.m.signature());
 async function post(p, move = "rock", { stake = S, window = WINDOW } = {}) {
-  if (!p.m.backup) p.m.backupWithCode();
+  if (!p.m.backup) withCode(p);
   await p.m.post(move, stake, window);
   await p.m.look();
   return p.m.posted.id;
@@ -350,7 +353,7 @@ describe("Test money without a screen", () => {
 
     it("the same wallet gets it back with a signature", async () => {
       const a = await player();
-      assert.equal((await a.m.backupWithWallet()).kind, "wallet");
+      assert.equal((await withWallet(a)).kind, "wallet");
       const id = await post(a, "paper");
       await elsewhere(a);
       assert.equal(a.m.hidden(game(a, id)), null);
@@ -361,8 +364,10 @@ describe("Test money without a screen", () => {
     it("a wallet that signs differently each time is noticed, and a backup code is used instead", async () => {
       const a = await player();
       a.wallet.random = true;
-      const { kind, key } = await a.m.backupWithWallet();
-      assert.equal(kind, "code");
+      const { kind, key, safe } = await withWallet(a);
+      assert.deepEqual([kind, safe], ["code", false]);
+      await assert.rejects(a.m.post("scissors", S, WINDOW), { why: "backup" }); // the code is not saved yet
+      a.m.backupSaved();
       const id = await post(a, "scissors");
       await elsewhere(a);
       assert.equal(await a.m.restoreWithWallet(game(a, id)), false);
@@ -388,7 +393,7 @@ describe("Test money without a screen", () => {
 
     it("nothing is posted when the browser keeps nothing", async () => {
       const a = await player({ store: { get: () => null, set: () => {} } });
-      a.m.backupWithCode();
+      withCode(a);
       await assert.rejects(a.m.post("rock", S, WINDOW), { why: "storage" });
       assert.ok(!a.wallet.asked.includes("eth_sendTransaction"));
     });
@@ -402,6 +407,37 @@ describe("Test money without a screen", () => {
       for (const guess of [label, ethers.ZeroHash]) for (const move of [1, 2, 3])
         assert.notEqual(a.m.chain.fingerprint(a.address, WINDOW, move, guess), game(a, x).fingerprint);
     });
+  });
+
+  it("every number in the stats: one game of each kind, counted step by step", async () => {
+    const [a, b, c] = [await player(), await player(), await player()];
+    const change = async (f) => { await see(c); const x = c.m.stats(); await f(); await see(a, b, c); const y = c.m.stats(); return Object.fromEntries(Object.keys(y).filter((k) => typeof y[k] !== "object" && y[k] !== x[k]).map((k) => [k, y[k] - x[k]])); };
+    const K = 7n * S, own = K + K / 10n; // a stake of its own, so nothing else explains it
+    let id;
+    const first = await change(async () => { id = await post(a, "rock", { stake: K }); });
+    assert.deepEqual([first.open, first.openStakes, first.held, first.staked, first.wallets], [1, K, own, own, 1]);
+    const claimed = await change(async () => { await claim(b, id); });
+    assert.deepEqual(claimed, { open: -1, moving: 1, held: K, staked: K, openStakes: -K, wallets: 1, ...(claimed.biggestOpen ? { biggestOpen: claimed.biggestOpen } : {}) });
+    assert.deepEqual(await change(() => b.m.play(id, "scissors")), { moving: -1, revealing: 1 }); // the move is on the chain, but counts only when both are shown
+    assert.deepEqual(await change(() => a.m.reveal(game(a, id))), { revealing: -1, finished: 1, held: -(own + K), paid: own + K, rock: 1, scissors: 1 });
+    assert.deepEqual(c.m.stats().latest, { won: "rock", lost: "scissors" });
+    id = await post(a, "paper");
+    await claim(b, id);
+    await b.m.play(id, "paper");
+    const draw = await change(() => a.m.reveal(game(a, id)));
+    assert.deepEqual([draw.finished, draw.draws, draw.paper], [1, 1, 2]);
+    assert.deepEqual(c.m.stats().latest, { draw: "paper" });
+    id = await post(a, "rock");
+    const back = await change(() => a.m.cancel(id));
+    assert.deepEqual([back.open, back.cancelled, back.held, back.staked, back.paid], [-1, 1, -(S + D), -(S + D), undefined]); // money that came back unused was never played for
+    await local.skip(1801); // so that no game of an earlier test runs out together with this one
+    id = await post(a, "rock");
+    await claim(b, id);
+    const late = await change(() => local.skip(1801));
+    assert.deepEqual([late.moving, late.missed], [-1, 1]);
+    const settled = await change(() => a.m.finish(id));
+    assert.deepEqual([settled.finished, settled.missed, settled.rock], [1, undefined, undefined]); // counted once, and a hidden move stays out of the numbers
+    assert.deepEqual(c.m.stats().latest, { missed: true });
   });
 
   describe("the board", () => {
@@ -446,7 +482,7 @@ describe("Test money without a screen", () => {
 
     it("reads 230 challenges in pages, and numbers add up", async () => {
       const a = await player({ money: "10" });
-      a.m.backupWithCode();
+      withCode(a);
       const chain = a.m.chain;
       const label = ethers.ZeroHash;
       for (let i = 0; i < 230; i++) {
@@ -464,7 +500,13 @@ describe("Test money without a screen", () => {
       let credits = 0n;
       const core = local.contract("TradeCore", local.deployment.core, local.rpc);
       for (const who of new Set([...c.m.games.values()].flatMap((g) => [g.poster, g.taker]).filter(Boolean))) credits += await core.balances(who);
-      assert.equal(c.m.stats().locked + credits, held, "what the site calls locked, plus what is ready to collect, is all the money in the contract");
+      const s = c.m.stats();
+      assert.equal(s.held + credits, held, "what the site calls held, plus what is ready to collect, is all the money in the contract");
+      assert.equal(s.staked, s.paid + s.held);
+      const all = [...c.m.games.values()], sum = (list, f) => list.reduce((n, g) => n + f(g), 0n);
+      assert.equal(s.openStakes, sum(all.filter((g) => g.state === STATE.POSTED && g.takeBy >= c.m.chain.now()), (g) => g.stake));
+      assert.equal(s.biggest, all.filter((g) => g.state !== STATE.CLOSED || g.taker).reduce((n, g) => (g.stake > n ? g.stake : n), 0n));
+      assert.equal(s.open + s.moving + s.revealing + s.finished + s.cancelled + all.filter((g) => g.state === STATE.POSTED && g.takeBy < c.m.chain.now()).length + all.filter((g) => g.state === STATE.ACTIVE && g.due < c.m.chain.now()).length, all.length, "every challenge is counted once");
     });
   });
 

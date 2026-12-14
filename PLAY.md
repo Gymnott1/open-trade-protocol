@@ -104,9 +104,9 @@ Wait for `Open http://127.0.0.1:8088/`. Open that address in **two different bro
 | 1 | Press **Test money**, then **Post a move** | Press **Test money** |
 | 2 | Choose a move, then **Post paper** (or your move) | |
 | 3 | A light window opens: the test wallet. Choose **Player 1** | |
-| 4 | **Back up with my wallet**, then **Sign** twice | |
-| 5 | **Approve**. The page says "Posted" | The challenge appears. Press **Take** |
-| 6 | | Read the two steps, press **Claim for 0.001**, choose **Player 2**, then **Approve** |
+| 4 | **Back up with my wallet**, **Sign**, then **Sign again**, **Sign**. The page says "Backed up" | |
+| 5 | **Post paper for 0.001**, then **Approve**. The page says "Posted" | The challenge appears. Press **Take** |
+| 6 | | Read the two steps, press **Claim for 0.001** and choose **Player 2**. Press **Claim for 0.001** again, then **Approve** |
 | 7 | | Wait for "Send your move" and the countdown. Choose a move, **Send rock**, **Approve** |
 | 8 | The page changes to "Reveal now". Press **Reveal paper**, then **Approve** | Wait |
 | 9 | See the result. **Collect** if you won or drew | See the result. **Collect** if you won or drew |
@@ -130,7 +130,7 @@ Runs on your computer only. Nothing is published.
 1. `npm run web`, then open http://127.0.0.1:8080/ in two different browsers.
 2. Press **Find an opponent** in both, or **Invite a friend** in one and open the link in the other.
 
-The messages go over five public Nostr relays, listed in `web/js/config.js`. Test money, stats, leaders and the vote use the contracts on Base Sepolia; see the next part. `npm run test:web` runs the website's tests with a chain and relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen, with made-up data.
+The messages go over five public Nostr relays, listed in `web/js/config.js`. Test money, stats, leaderboard and the vote use the contracts on Base Sepolia; see the next part. `npm run test:web` runs the website's tests with a chain and relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen, with made-up data.
 
 ## The website with MetaMask, on the test network
 
@@ -141,7 +141,8 @@ The site runs on your computer. The contracts are on Base Sepolia, so **everythi
 1. Use two browsers that don't share anything: Chrome and Firefox, or two Chrome profiles. Two tabs of one browser would be one player.
 2. Install [MetaMask](https://metamask.io/download) in both. In each, **make a new wallet just for this test**. Never use a wallet that ever held real money. MetaMask's recovery phrase stays in MetaMask: no page, file or person needs it, and this site never asks for it.
 3. Get test ETH for both addresses from a faucet in part 2 above. 0.0003 each is enough for the smallest stake.
-4. Run `npm run web` and open http://127.0.0.1:8080/ in both browsers. Stop it at the end with `Ctrl+C`.
+4. **Unlock MetaMask** (click its icon, enter its password). A locked MetaMask doesn't answer websites and doesn't say so.
+5. Run `npm run web` and open http://127.0.0.1:8080/ in both browsers. Stop it at the end with `Ctrl+C`.
 
 **Play one game**
 
@@ -149,16 +150,22 @@ The site runs on your computer. The contracts are on Base Sepolia, so **everythi
 |---|---|---|---|
 | 1 | **Test money**, then **Post a move** | **Test money** | "Test network" stays at the top |
 | 2 | Choose paper and stake **0.0001**, then **Post paper** | | |
-| 3 | MetaMask: connect. If it asks to add or change to Base Sepolia, say yes | | The site refuses every other network |
-| 4 | **Back up with my wallet**, then sign the same text twice | | It's free. The text starts with "Open Trade Protocol, test network" |
-| 5 | MetaMask shows 0.00011 test ETH. Confirm | | "Posted". The challenge appears for the taker within half a minute |
-| 6 | | **Take**, read the two steps, **Claim for 0.0001**, connect, confirm | MetaMask shows 0.0001 |
+| 3 | With more than one wallet installed, "Which wallet?" opens: choose **MetaMask**. Connect. If it asks to add or change to Base Sepolia, say yes | | The site refuses every other network. Under "My challenges": MetaMask and your address |
+| 4 | **Back up with my wallet**, sign. Then **Sign again**, sign the same text once more. Or **Use a code instead**: **Save as file**, **I saved it** | | Signing is free. The text starts with "Open Trade Protocol, test network". Then "Backed up. Nothing has been paid yet" |
+| 5 | **Post paper for 0.0001**. MetaMask shows 0.00011 test ETH. Confirm | | "Posted". The challenge appears for the taker within half a minute |
+| 6 | | **Take**, read the two steps, **Claim for 0.0001**, connect. **Claim for 0.0001** again, confirm | MetaMask shows 0.0001 |
 | 7 | | Wait for "Send your move" and the 30 minute countdown. **Reload the page once** | The same countdown comes back |
 | 8 | | Choose rock, **Send rock**, confirm | "Your move is in" |
 | 9 | "Reveal now" shows up by itself. **Reveal paper**, confirm | Wait | "You win" here, "You lose" there |
 | 10 | **Collect 0.00021**, confirm | | The money is in MetaMask a few seconds later |
 
-Then look at **Stats** and **Leaders**: one more finished game, and both wallets in the list.
+Then look at **Stats** and **Leaderboard**: one more finished game, and both wallets in the list.
+
+**Another wallet or account**
+
+- **Change**, beside your address under "My challenges", lets you choose another wallet.
+- Change the account inside MetaMask. The page follows. A backup belongs to one account, so a new account makes its own.
+- If MetaMask opens no window: click its icon. It is locked, or a question is waiting there. Each wait ends by itself after two minutes, and **Cancel** or **Stop waiting** ends it at once.
 
 **Vote with a wallet**
 

@@ -1,5 +1,8 @@
 // Whole test-money games in real browsers, with the same parts as `npm run local`. Run: npm run test:web
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { ethers } from "ethers";
 import { startLocal } from "../scripts/local.js";
@@ -11,20 +14,38 @@ const says = (p, text, ms = 20_000) => p.until(`document.body.innerText.includes
 const open = async (p, mode = "money") => { await p.go(local.site.url); if (mode === "money") await p.click("[data-mode=money]"); };
 let local, a, b; // a: the poster in Chrome, phone size. b: the taker in Firefox, wide.
 
+/** Two signatures, each after a press of its own. Nothing is paid before "Backed up". */
+async function backup(p) {
+  await shows(p, "First, a backup");
+  await p.click("[data-act=backup-wallet]");
+  await press(p);
+  await shows(p, "Sign once more");
+  await p.click("[data-act=sign-again]");
+  await press(p);
+  await shows(p, "Backed up");
+  await p.click("[data-act=send-post]");
+}
 /** Player 1 posts. The first time, the test wallet asks who you are and signs the backup. */
 async function post(p, move, first = false, player = 1) {
   await p.click("[data-act=post]");
   await p.click(`[data-move=${move}]`);
   await p.click("[data-act=send-post]");
-  if (first) { await press(p, String(player)); await p.click("[data-act=backup-wallet]"); await press(p); await press(p); }
+  if (first) { await press(p, String(player)); await backup(p); }
   await press(p);
   await shows(p, "Posted");
 }
 async function claim(p, player = null) {
   await p.click(".card [data-act=take]");
   await p.click("[data-act=claim]");
-  if (player) await press(p, String(player));
+  if (player) await connectToClaim(p, player);
   await press(p);
+}
+/** Connects from the claim screen. After a slow answer the page wants a press of its own for the payment: a wallet opens its window only right after a click. */
+async function connectToClaim(p, player) {
+  await press(p, String(player));
+  const asks = `document.querySelector("#test-wallet").shadowRoot.querySelector("dialog[open]")`;
+  if (!(await p.until(asks, 2500).then(() => true, () => false))) await p.click("[data-act=claim]");
+  await p.until(asks);
 }
 const noWallet = (p) => p.run(`!document.querySelector("#test-wallet").shadowRoot.querySelector("dialog[open]")`);
 
@@ -40,7 +61,7 @@ describe("Test money in two browsers", () => {
     assert.match(await b.text(), /You have 30 minutes/);
     assert.match(await b.text(), /you lose the 0\.001/);
     await b.click("[data-act=claim]");
-    await press(b, "2");
+    await connectToClaim(b, 2);
     assert.equal(await b.run("document.querySelectorAll('#side [data-act=choose]').length"), 0, "no move is asked for while the claim waits");
     await press(b);
     await shows(b, "Send your move");
@@ -68,8 +89,8 @@ describe("Test money in two browsers", () => {
     await b.click("[data-act=post]");
     await b.click("[data-move=scissors]");
     await b.click("[data-act=send-post]");
-    await b.click("[data-act=backup-wallet]");
-    for (let i = 0; i < 3; i++) await press(b);
+    await backup(b);
+    await press(b);
     await shows(b, "Posted");
     await open(a);
     await claim(a);
@@ -97,10 +118,8 @@ describe("Test money in two browsers", () => {
   it("changing accounts in the wallet does not hide the deadline", async () => {
     const be = async (player) => { await a.click("header .local"); await press(a, "who"); await press(a, player); };
     await be("3");
-    await a.click("[data-act=alert]");
-    await shows(a, "Change your account");
+    await shows(a, "Change your account"); // by itself, with the countdown
     await be("1");
-    await a.click("[data-act=alert]");
     await shows(a, "Send your move");
   });
 
@@ -195,6 +214,56 @@ describe("Test money in two browsers", () => {
     } finally { await c.end(); }
   });
 
+  it("the backup code, with a wallet that never signs: saved as a file, then the move is posted", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "otp-code-"));
+    const c = await chrome();
+    try {
+      await c.cdp("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder });
+      await open(c);
+      await c.click("[data-act=post]");
+      await c.click("#side [data-move=rock]");
+      await c.click("[data-act=send-post]");
+      await press(c, "3");
+      await shows(c, "First, a backup");
+      await c.click("[data-act=backup-code]");
+      await shows(c, "Keep this code");
+      assert.ok(await noWallet(c));
+      await c.click("[data-act=saved-code]"); // not saved yet
+      await shows(c, "Keep this code");
+      await c.click("[data-act=save-code]");
+      await says(c, "I saved it");
+      const code = await c.run("document.querySelector('#side .link').value");
+      let saved = "";
+      for (let i = 0; i < 50 && !saved; i++) { saved = await readFile(path.join(folder, "open-trade-backup-code.txt"), "utf8").catch(() => ""); await new Promise((r) => setTimeout(r, 100)); }
+      assert.ok(saved.startsWith(code), "the file holds the code");
+      await c.click("[data-act=saved-code]");
+      await shows(c, "Backed up");
+      await c.click("[data-act=send-post]");
+      await press(c);
+      await shows(c, "Posted");
+      await c.click("[data-act=cancel]");
+      await press(c);
+      await shows(c, "Taken back");
+      assert.deepEqual(c.seen.errors, []);
+    } finally { await c.end(); await rm(folder, { recursive: true, force: true }); }
+  });
+
+  it("the wallet window is in the middle, Esc closes it, and nothing was asked", async () => {
+    const c = await chrome({ size: [1200, 900] });
+    try {
+      await open(c);
+      await c.run(`dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "x", name: "Second Wallet", rdns: "second.test" }, provider: { request: () => new Promise(() => {}), on() {} } } })); 1`);
+      await c.click("#side [data-act=connect]");
+      await says(c, "Which wallet?");
+      const [x, y] = await c.run("(() => { const r = document.querySelector('#ask').getBoundingClientRect(); return [r.x + r.width / 2 - innerWidth / 2, r.y + r.height / 2 - innerHeight / 2]; })()");
+      assert.ok(Math.abs(x) < 10 && Math.abs(y) < 10, `${x} ${y}`);
+      await c.cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await c.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await c.until("!document.querySelector('#ask').open");
+      assert.ok(await noWallet(c));
+    } finally { await c.end(); }
+  });
+
   it("cancel gives everything back, and a full board is filtered and paged", async () => {
     await open(a);
     await post(a, "rock");
@@ -218,9 +287,17 @@ describe("Test money in two browsers", () => {
   });
 
   it("stats, ranking and both votes", async () => {
+    await a.click("[data-mode=free]");
+    await a.until("document.querySelector('.live')");
+    assert.match(await a.run("document.querySelector('.live').innerText.replace(/\\s+/g, ' ')"), /people online ≈ \d+ open challenges 12 test ETH in them 0\.048 biggest open stake 0\.01 games finished 4 latest result Draw, both paper/);
     await a.click("[data-tab=stats]");
-    const tile = (p, name) => p.run(`[...document.querySelectorAll(".tiles div")].find((d) => d.querySelector("dt").textContent.includes(${JSON.stringify(name)})).querySelector("dd").textContent`);
-    assert.deepEqual([await tile(a, "open"), await tile(a, "finished"), await tile(a, "missed")], ["12", "4", "1"]);
+    const list = async (p) => Object.fromEntries(await p.run(`[...document.querySelectorAll(".group dl div")].map((d) => [d.querySelector("dt").textContent, d.querySelector("dd").textContent])`));
+    assert.deepEqual(await list(a), { Open: "12", "Waiting for a move": "0", "Waiting for reveal": "0", Finished: "4", Draws: "1", "Missed deadlines": "1" });
+    await a.click("[data-value=moves]");
+    assert.deepEqual(await list(a), { Rock: "2", Paper: "3", Scissors: "1" });
+    await a.click("[data-value=people]");
+    await a.until("/Votes with a wallet\\s+0/.test(document.body.innerText) && /Free votes\\s+≈ 0/.test(document.body.innerText)");
+    assert.match(await a.text(), /from the chain\. ≈ is approximate/i);
     await a.click("[data-tab=leaders]");
     await says(a, "2 wallets");
     const rows = await a.run("[...document.querySelectorAll('tbody tr')].map((r) => [...r.children].map((c) => c.textContent))");

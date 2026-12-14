@@ -1,6 +1,5 @@
 // Shows one screen at a time with made-up data: /gallery/?s=name. Everything is drawn by the site's own screen functions.
-import { LATER, alertBar, button, free, help, later, modes, notice, tabs, timeLeft, visit } from "/js/screens.js";
-import { ICONS } from "/js/icons.js";
+import { LATER, alertBar, free, help, later, modes, notice, tabs, timeLeft, visit } from "/js/screens.js";
 import * as show from "/js/money-screens.js";
 
 const tally = { win: 4, lose: 3, draw: 2 };
@@ -8,8 +7,13 @@ const history = [["paper", "rock", "win"], ["rock", "rock", "draw"], ["scissors"
   .map(([mine, theirs, result]) => ({ mine, theirs, result }));
 const base = { online: 7, looking: 2, round: 1, until: 21, mine: "paper", theirs: "rock", tally, history,
   link: "https://example.org/otp/#join=3f9a…", canShare: true, connected: 4, everConnected: true };
+const coins = (text) => BigInt(Math.round(Number(text) * 1e6)) * 10n ** 12n;
+/** Made-up numbers that fit together: staked is paid out and held. */
+const S = { open: 14, moving: 3, revealing: 2, finished: 214, draws: 61, missed: 9, cancelled: 2, staked: coins("1.4246"), paid: coins("1.386"), held: coins("0.0386"), openStakes: coins("0.0281"), biggest: coins("0.01"), biggestOpen: coins("0.01"),
+  rock: 151, paper: 132, scissors: 127, wallets: 94, latest: { won: "scissors", lost: "paper" } };
+base.live = show.live({ s: S, online: 7 });
 const FREE = {
-  "free-home": { phase: "home", tally: { win: 0, lose: 0, draw: 0 }, history: [] }, "free-home-alone": { phase: "home", online: 1 },
+  "free-home": { phase: "home", tally: { win: 0, lose: 0, draw: 0 }, history: [] }, "free-home-alone": { phase: "home", online: 1, live: undefined }, "free-home-reading": { phase: "home", live: show.live({ s: null, online: 0 }) }, "free-home-no-chain": { phase: "home", live: show.live({ s: null, online: 3, problem: "x" }) }, "free-home-empty": { phase: "home", live: show.live({ online: 1, s: { ...S, open: 0, finished: 0, openStakes: 0n, biggestOpen: 0n, latest: null } }) }, "free-home-missed": { phase: "home", live: show.live({ online: 1200, s: { ...S, open: 1284, openStakes: coins("12.3456"), latest: { missed: true } } }) },
   "free-offline": { phase: "home", connected: 0 }, "free-clock": { phase: "home", clockWrong: true },
   "free-seek": { phase: "seek" }, "free-seek-long": { phase: "seek", long: true }, "free-invite": { phase: "invite" },
   "free-join": { phase: "join" }, "free-joining": { phase: "joining" }, "free-absent": { phase: "absent" }, "free-full": { phase: "full" },
@@ -39,43 +43,49 @@ const list = [g("move", { until: 28 * MIN + 5, own: false, hand: null }), g("rev
 const soon = { is: "move", until: 28 * MIN + 5, more: 1 };
 const wide = matchMedia("(min-width: 1000px)");
 const fit = (alert) => show.rows(innerWidth, innerHeight, alert, true);
-const board = (more = {}) => show.board({ games: cards.slice(0, fit(!!more.alert && !wide.matches).cards), stake: "", page: 1, pages: 4, count: 2, loaded: true, problem: null, ...more, ...(wide.matches ? { alert: "" } : {}) });
-const mine = (title, more = {}) => show.mine({ games: list.slice(0, fit(false).mine), page: 1, pages: 2, credit: E("0.0042"), me: ME, collecting: false, title, ...more });
+const board = (more = {}) => show.board({ games: cards.slice(0, fit(false).cards), stake: "", page: 1, pages: 4, count: 2, loaded: true, problem: null, ...more });
+const mine = (more = {}) => show.mine({ games: list.slice(0, fit(false).mine), page: 1, pages: 2, credit: E("0.0042"), me: ME, wallet: "MetaMask", collecting: false, ...more });
+const beside = (html) => `${show.head()}<div class="own">${html}</div>`;
 /** On a phone the game covers the board. On a wide screen the board stays and the game opens beside it. */
 const panel = (html, kind = "", alert = false) => () => {
   const top = alert ? alertBar(soon) : modes("money"), box = html.startsWith("<section") ? html : show.stage(kind, html);
-  return wide.matches ? { tab: "play", alert: true, modes: top, money: true, stage: board(), side: `${button("mine", `${ICONS.back}My challenges`, "quiet")}${box}` } : { tab: "play", alert: true, modes: top, stage: box };
+  return wide.matches ? { tab: "play", alert: true, modes: top, money: true, stage: board(), side: `${show.head("mine")}${box}` } : { tab: "play", alert: true, modes: top, stage: box };
 };
-const main = (stage, side = mine(false)) => ({ tab: "play", modes: modes("money"), money: true, stage, side: wide.matches ? side : "" });
+const main = (stage, side = mine(), bar = "") => ({ tab: "play", modes: bar || modes("money"), money: true, stage, side: wide.matches ? beside(side) : "" });
+const own = (more) => () => (wide.matches ? main(board(), mine(more)) : { tab: "play", alert: true, modes: modes("money"), stage: show.stage("board", `${show.head("board", undefined, 1)}${mine(more)}`) });
+const dialog = (step, more = {}) => () => ({ ...main(board()), ask: show.wallets[step]({ name: "MetaMask", names: ["Binance Wallet", "MetaMask"], now: -1, more: true, network: "Base Sepolia", ...more }) });
 const job = (what, step, more = {}) => ({ what, step, stake: String(E("0.001")), move: "scissors", amount: String(E("0.0042")), likes: true, ...more });
 const left = 26 * MIN + 12;
 Object.assign(screens, {
   "money-board": () => main(board()),
-  "money-board-alert": () => main(board({ alert: alertBar(soon) })),
-  "money-board-claiming": () => main(board({ alert: alertBar({ is: "claiming" }) })),
-  "money-empty": () => main(board({ games: [], pages: 1, count: 0 }), mine(false, { games: [], credit: 0n })),
-  "money-empty-filter": () => main(board({ games: [], pages: 1, stake: "0.01", alert: alertBar(soon) })),
-  "money-loading": () => main(board({ games: [], pages: 1, count: 0, loaded: false }), mine(false, { games: [], credit: 0n, me: null })),
-  "money-chain-error": () => main(board({ games: [], pages: 1, count: 0, loaded: false, problem: "x" }), mine(false, { games: [], credit: 0n })),
-  "money-mine": () => (wide.matches ? main(board()) : { tab: "play", alert: true, modes: modes("money"), stage: show.stage("board", mine(true)) }),
-  "money-mine-none": () => (wide.matches ? main(board(), mine(false, { games: [], credit: 0n, me: null })) : { tab: "play", modes: modes("money"), stage: show.stage("board", mine(true, { games: [], credit: 0n, me: null })) }),
+  "money-board-alert": () => main(board(), mine(), wide.matches ? "" : alertBar(soon)),
+  "money-board-claiming": () => main(board(), mine(), wide.matches ? "" : alertBar({ is: "claiming" })),
+  "money-empty": () => main(board({ games: [], pages: 1, count: 0 }), mine({ games: [], credit: 0n })),
+  "money-empty-filter": () => main(board({ games: [], pages: 1, stake: "0.01" }), mine(), wide.matches ? "" : alertBar(soon)),
+  "money-loading": () => main(board({ games: [], pages: 1, count: 0, loaded: false }), mine({ games: [], credit: 0n, me: null })),
+  "money-chain-error": () => main(board({ games: [], pages: 1, count: 0, loaded: false, problem: "x" }), mine({ games: [], credit: 0n })),
+  "money-mine": own(), "money-mine-none": own({ games: [], credit: 0n, me: null }), "money-mine-offline": own({ wallet: null, credit: 0n }), "money-mine-collecting": own({ collecting: true }),
   "money-post": panel(show.form({ move: null, stake: "0.001", window: 86400 })), "money-post-ready": panel(show.form({ move: "rock", stake: "0.01", window: 14400 })),
   "money-post-alert": panel(show.form({ move: "paper", stake: "0.0001", window: 86400, checking: true }), "", true),
-  "money-backup": panel(show.backup.ask()), "money-backup-sign": panel(show.backup.signing()),
-  "money-backup-code": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, why: "wallet", copied: false }), "tight"), "money-backup-copied": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, copied: true }), "tight"),
+  "money-backup": panel(show.backup.ask()), "money-backup-sign": panel(show.backup.signing({ n: 1, wallet: "MetaMask" })), "money-backup-sign-slow": panel(show.backup.signing({ n: 2, slow: true, wallet: "MetaMask" })), "money-backup-again": panel(show.backup.again()), "money-backup-safe": panel(show.backup.safe({ move: "rock", stake: "0.001" })),
+  "money-restore-sign": panel(show.backup.signing({ n: 0, slow: true, wallet: "MetaMask" })), "money-code-shown": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, safe: true }), "tight"),
+  "money-backup-code": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, why: "wallet", copied: false }), "tight"), "money-backup-copied": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, copied: true, kept: true }), "tight"),
   "money-take": panel(show.take({ game: cards[0] }), "form"), "money-take-checking": panel(show.take({ game: cards[0], checking: true }), "form"),
   "money-poor-claim": panel(show.poor({ need: E("0.00101"), have: E("0.001"), what: "claim", address: ME })), "money-poor-post": panel(show.poor({ need: E("0.01101"), have: 0n, what: "post", address: ME })),
   "money-move": panel(show.move({ until: left, stake: E("0.001"), chosen: null }), "form due"), "money-move-near": panel(show.move({ until: 4 * MIN + 9, stake: E("0.001"), chosen: "scissors", near: true }), "form due"),
 });
+for (const why of ["refused", "slow", "busy", "locked", "unapproved", "account", "other"]) screens[`money-backup-${why}`] = panel(show.backup.trouble({ why, n: 1, account: ME, text: "The requested account and/or method has not been authorized by the user." }));
 for (const what of ["post", "claim", "move", "reveal", "collect"]) {
   const until = what === "move" ? left : what === "reveal" ? 3 * H : undefined;
   screens[`money-wallet-${what}`] = panel(show.waiting({ job: job(what, "wallet"), until, slow: what === "move" || what === "claim" }));
   screens[`money-sent-${what}`] = panel(show.waiting({ job: job(what, "sent"), until, link: "#" }));
   screens[`money-late-${what}`] = panel(show.waiting({ job: job(what, "late", { ours: what === "move" }), until, link: "#" }));
 }
-for (const why of ["refused", "funds", "locked", "network", "other"]) screens[`money-${why}-move`] = panel(show.trouble({ job: job("move", "failed", { why, text: "Internal JSON-RPC error: the server is busy, please try again later" }), until: left, network: "Base Sepolia" }));
-for (const why of ["refused", "faster", "withdrawn", "closed", "taken", "early", "storage", "refused-by-chain", "other"]) screens[`money-${why}`] = panel(show.trouble({ job: job("claim", "failed", { why, hash: "0x1", text: "Internal JSON-RPC error: the server is busy, please try again later" }), network: "Base Sepolia" }));
-for (const step of Object.keys(show.wallets)) screens[`money-wallet-${step}`] = panel(show.wallets[step]({ names: ["MetaMask", "Rabby Wallet", "Coinbase Wallet"], network: "Base Sepolia" }));
+for (const why of ["refused", "funds", "locked", "slow", "busy", "unapproved", "account", "switched", "network", "other"]) screens[`money-${why}-move`] = panel(show.trouble({ job: job("move", "failed", { why, text: "Internal JSON-RPC error: the server is busy, please try again later" }), until: left, network: "Base Sepolia" }));
+for (const why of ["refused", "faster", "withdrawn", "closed", "taken", "early", "storage", "backup", "refused-by-chain", "other"]) screens[`money-${why}`] = panel(show.trouble({ job: job("claim", "failed", { why, hash: "0x1", text: "Internal JSON-RPC error: the server is busy, please try again later" }), network: "Base Sepolia" }));
+Object.assign(screens, { "wallet-none": dialog("none"), "wallet-choose": dialog("choose"), "wallet-change": dialog("choose", { now: 1, names: ["Binance Wallet", "MetaMask", "Rabby Wallet", "Coinbase Wallet", "Trust Wallet", "A wallet with a very long name indeed"] }), "wallet-open": dialog("open"), "wallet-open-slow": dialog("open", { slow: true }),
+  "wallet-network": dialog("network"), "wallet-network-slow": dialog("network", { slow: true }) });
+for (const why of ["refused", "slow", "busy", "locked", "unapproved", "network", "other"]) screens[`wallet-trouble-${why}`] = dialog("trouble", { why, text: "Internal JSON-RPC error" });
 for (const is of show.GAME_STATES) {
   const more = { reveal: { theirs: "scissors" }, slept: { theirs: "paper" }, win: { theirs: "scissors", credit: E("0.0021") }, lose: { theirs: "paper", mineBack: E("0.0001"), credit: E("0.0001") }, draw: { theirs: "rock", mineBack: E("0.0011"), credit: E("0.0011") },
     pot: { why: "move" }, claimed: { until: 26 * MIN }, "missed-win": { credit: E("0.0021") }, open: { code: true }, toolate: { hand: null, own: false } }[is];
@@ -87,20 +97,23 @@ screens["money-enter-code"] = panel(show.enterCode({ until: 3 * H, wrong: false 
 screens["money-enter-code-wrong"] = panel(show.enterCode({ until: 41 * MIN, near: true, wrong: true }));
 
 // ---- stats, ranking, vote ----
-const LEAD = [["8c", "0.0140", 31, 19], ["1f", "0.0090", 22, 13], ["e4", "0.0062", 40, 23], ["5d", "0.0051", 12, 9], ["a0", "0.0040", 17, 10], ["77", "0.0031", 9, 6], ["3b", "0.0020", 14, 8], ["c9", "0.0018", 8, 5]]
+const LEAD = [["8c", "0.0140", 31, 19], ["1f", "0.0090", 22, 13], ["e4", "0.0062", 40, 23], ["5d", "0.0051", 12, 9], ["a0", "0.0040", 17, 10], ["77", "0.0031", 9, 6], ["3b", "0.0020", 14, 8], ["c9", "0.0018", 8, 5], ["2d", "0.0012", 6, 4], ["b6", "0.0008", 11, 6]]
   .map(([a, net, games, wins], i) => ({ rank: i + 1, who: `0x${a}${"0".repeat(34)}41d0`, net: E(net), games, wins }));
-const table = (more) => show.leaders({ list: LEAD.slice(0, fit(more?.alert).leaders), me: { rank: 38, who: ME, net: -E("0.001"), games: 5, wins: 2 }, page: 1, pages: 12, total: 94, loaded: true, complete: true, ...more });
-const numbers = { s: { open: 14, finished: 214, missed: 9, locked: E("0.0386"), staked: E("1.386"), playing: 3, cancelled: 2 }, online: 7, complete: true, loaded: true };
+const table = (more) => show.leaders({ list: LEAD.slice(0, fit(more?.alert).leaders), me: { rank: 38, who: ME, net: -E("0.001"), games: 5, wins: 2 }, page: 1, pages: 10, total: 94, loaded: true, complete: true, ...more });
+const numbers = { s: S, online: 7, votes: { wallet: 23, free: 140 }, complete: true, loaded: true };
+const stats = (more) => show.stats({ ...numbers, all: fit(false).allStats, ...more });
 const votes = { free: { yes: 109, no: 31, reached: 4, asked: 5 }, wallet: { yes: 14, no: 9 }, votedFree: true, votedWallet: false };
 const tab = (name, stage, alert) => () => ({ tab: name, alert, modes: alert ? alertBar(soon) : "", stage: stage() });
 for (const [name, alert] of [["", false], ["-alert", true]]) Object.assign(screens, {
-  [`stats${name}`]: tab("stats", () => show.stats(numbers), alert), [`leaders${name}`]: tab("leaders", () => table({ alert }), alert),
+  [`stats${name}`]: tab("stats", () => stats(), alert), [`leaders${name}`]: tab("leaders", () => table({ alert }), alert),
   [`vote${name}`]: tab("vote", () => show.vote({ kind: "free" }), alert), [`vote-results${name}`]: tab("vote", () => show.results(votes), alert),
   [`free-home${name || "-again"}`]: () => ({ ...screens["free-home"](), alert, ...(alert ? { modes: alertBar(soon) } : {}) }), [`free-pick${name || "-again"}`]: () => ({ ...screens["free-pick"](), alert, ...(alert ? { modes: alertBar(soon) } : {}) }),
 });
 Object.assign(screens, {
-  "stats-loading": tab("stats", () => show.stats({ loaded: false })), "stats-error": tab("stats", () => show.stats({ loaded: false, problem: "x" })), "stats-counting": tab("stats", () => show.stats({ ...numbers, online: null, complete: false })),
-  "leaders-none": tab("leaders", () => table({ list: [] })), "leaders-not-me": tab("leaders", () => table({ me: undefined, complete: false })),
+  "stats-loading": tab("stats", () => show.stats({ loaded: false })), "stats-error": tab("stats", () => show.stats({ loaded: false, problem: "x" })), "stats-counting": tab("stats", () => stats({ online: null, votes: { wallet: null, free: 2000, freeMore: true }, complete: false })),
+  "stats-money": tab("stats", () => stats({ group: "money" })), "stats-moves": tab("stats", () => stats({ group: "moves" })), "stats-people": tab("stats", () => stats({ group: "people" })),
+  "leaders-none": tab("leaders", () => table({ list: [] })), "leaders-last": tab("leaders", () => table({ list: LEAD.slice(0, fit().leaders).map((l, i) => ({ ...l, rank: 1001 - fit().leaders + i, net: -E("12.3456") })), me: { rank: 12841, who: ME, net: -E("0.012345"), games: 1204, wins: 2 }, page: 100, pages: 100, total: 13502 })),
+  "leaders-no-wallet": tab("leaders", () => table({ me: undefined, connected: false })), "leaders-not-me": tab("leaders", () => table({ me: undefined, complete: false })),
   "vote-wallet": tab("vote", () => show.vote({ kind: "wallet" })), "vote-sending": tab("vote", () => show.vote({ kind: "free", sending: true })), "vote-first": tab("vote", () => show.results({ ...votes, wallet: { yes: 0, no: 0 }, free: null, votedFree: false, votedWallet: true })),
 });
 window.SCREENS = Object.keys(screens);
@@ -117,6 +130,7 @@ function draw() {
   put("notice", s.notice);
   put("stage", s.stage);
   put("side", s.side);
+  if (s.ask) { put("ask", s.ask); const box = document.getElementById("ask"); if (!box.open) box.showModal(); }
   const box = document.querySelector("main");
   box.classList.toggle("with-side", !!s.side);
   box.classList.toggle("money", !!s.money && !!s.side);

@@ -180,9 +180,9 @@ describe("One browser", () => {
     await title(p, "Waiting for your friend");
     assert.equal(await p.run("document.activeElement.tagName"), "H1");
     await p.click("[data-act=help]");
-    await p.until("document.querySelector('dialog').open");
+    await p.until("document.querySelector('#help').open");
     await p.click("dialog button");
-    await p.until("!document.querySelector('dialog').open");
+    await p.until("!document.querySelector('#help').open");
     assert.deepEqual(p.seen.errors, []);
   });
 });

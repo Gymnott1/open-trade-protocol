@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { serve } from "../scripts/serve-web.js";
 import { RELAYS } from "../web/js/config.js";
 import deployment from "../web/js/deployment.js";
+import { leaders, ranking } from "../web/js/money-screens.js";
 import { isGenuine } from "../web/js/protocol.js";
 import { bytesToHex, schnorr } from "../web/vendor/noble.js";
 import { chrome } from "./browser.js";
@@ -55,7 +56,7 @@ describe("The website", () => {
     const color = (n) => new RegExp(`--${n}: (#[0-9a-f]{6})`).exec(css)[1];
     const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
       .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-    const pairs = [...["text", "muted", "accent", "lose"].flatMap((t) => ["ground", "surface", "glow", "line"].map((b) => [t, b])), ["on-accent", "accent"], ["ground", "text"]];
+    const pairs = [...["text", "muted", "accent", "lose"].flatMap((t) => ["ground", "surface", "glow", "line"].map((b) => [t, b])), ["on-accent", "accent"], ["ground", "text"], ...["gold", "silver", "bronze"].map((m) => ["on-accent", m])];
     for (const [a, b] of pairs) {
       const [x, y] = [light(color(a)), light(color(b))].sort((p, q) => q - p);
       const contrast = (x + 0.05) / (y + 0.05);
@@ -74,17 +75,34 @@ describe("The website", () => {
     assert.equal(isGenuine({ id: message, pubkey: open, sig: signature }), false); // a true signature, but not of this event
   });
 
+  it("the leaderboard pages through ranks 1 to 1,000 only, and shows my own rank wherever it is", () => {
+    const all = Array.from({ length: 1203 }, (_, i) => ({ who: `0x${String(i + 1).padStart(40, "0")}`, net: BigInt(1203 - i), games: 1, wins: 1, rank: i + 1 }));
+    const first = ranking(all, all[1100].who, 1, 7), last = ranking(all, all[1100].who, 999, 7);
+    assert.deepEqual([first.list.map((p) => p.rank), first.page, first.pages, first.total], [[1, 2, 3, 4, 5, 6, 7], 1, 143, 1203]);
+    assert.deepEqual([last.list.at(-1).rank, last.page], [1000, 143]);
+    for (const page of [first, last]) assert.equal(page.me.rank, 1101);
+    const html = leaders({ ...last, loaded: true, complete: true });
+    assert.match(html, /<tfoot><tr class="you"><td>1,101<\/td><th scope="row">You/);
+    assert.match(html, /Top 1,000 of 1,203 wallets/);
+    assert.equal((leaders({ ...first, loaded: true }).match(/class="medal m[123]"/g) ?? []).length, 3);
+    const nobody = { ...first, me: undefined, loaded: true, complete: true };
+    assert.match(leaders({ ...nobody, connected: false }), /Connect a wallet under Test money to see your rank/);
+    assert.match(leaders(nobody), />You: no finished game yet</);
+    assert.doesNotMatch(leaders(nobody), /\$\{/);
+    assert.deepEqual([ranking([], null, 1, 7).pages, ranking(all.slice(0, 5), all[2].who, 1, 7).me.rank], [1, 3]);
+  });
+
   it("no screen scrolls or is cut off, at any of 15 sizes from 360x640", async () => {
     const { screens, checked, problems } = await shots({ log: () => {} });
     assert.deepEqual(problems, []);
-    assert.ok(screens >= 126 && checked >= 1890, `${screens} ${checked}`);
+    assert.ok(screens >= 163 && checked >= 2445, `${screens} ${checked}`);
   });
 
   it("text of twice the size, or a smaller window, scrolls down but never sideways", async () => {
     const site = await serve({ extra: { "/gallery/": path.join(import.meta.dirname, "gallery") } });
     const p = await chrome();
     try {
-      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat", "money-board-alert", "money-post", "money-move", "money-late-move", "money-mine", "vote-alert", "stats", "leaders"]) {
+      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat", "money-board-alert", "money-post", "money-move", "money-late-move", "money-mine", "vote-alert", "stats", "leaders", "wallet-change"]) {
         for (const [w, h, text] of [[360, 640, 200], [320, 480, 100], [640, 360, 100]]) {
           await p.size(w, h);
           await p.go(`${site.url}gallery/?s=${name}`);
