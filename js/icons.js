@@ -14,18 +14,3 @@ export const HANDS = {
     + finger("M27 36 19 9.500", 8.200) + finger("M35 35 45 9.500", 8.200)
     + finger("M43.500 35.500v6", 8) + finger("M20.500 43c5-2.500 10-2.500 17 1", 8.600)),
 };
-
-const line = (d) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${d}"/></svg>`;
-export const ICONS = {
-  play: line("M8 5.500v13l10.500-6.500z"),
-  stats: line("M5 19v-6M12 19V5M19 19v-9"),
-  leaders: line("M7 4h10v5a5 5 0 0 1-10 0zM12 14v4M8 20h8M7 6H4c0 3 1 4.500 3.500 5M17 6h3c0 3-1 4.500-3.500 5"),
-  vote: line("M4.500 12.500l5 5 10-11"),
-  info: line("M12 11v6M12 7.200v.1M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"),
-  link: line("M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"),
-  close: line("M6 6l12 12M18 6L6 18"),
-  next: line("M9.500 5.500l6.500 6.500-6.500 6.500"),
-  back: line("M14.500 5.500L8 12l6.500 6.500"),
-  clock: line("M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 7.500V12l3 2"),
-  wallet: line("M4 7.500h14.500a1.500 1.500 0 0 1 1.500 1.500v9a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 18zM4 7.500 15 4v3.500M16 13.500h.1"),
-};
