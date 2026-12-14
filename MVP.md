@@ -1,15 +1,17 @@
 # Open Trade Protocol: MVP
 
-Status on 13 December 2026: the contracts are written in Solidity 0.8.26 and their tests pass on a local chain, including attack tests and randomised money checks. The contracts are on the Base Sepolia test network, where a full two-player game has been played from the command line. Nothing is audited. Use test money only.
+Status on 14 December 2026: the contracts are written in Solidity 0.8.26 and their tests pass on a local chain, including attack tests and randomised money checks. The contracts are on the Base Sepolia test network, where a full game of the open board has been played. Nothing is audited. Use test money only.
 
-The contracts at these addresses are the version with git tag `testnet-v1`. The code in this document is newer: it has the early `cancel`, the `Cancelled` and `Withdrawn` events, and the dispute deposits and waiting line of section 4.3. These have only run on a local chain.
+The contracts at these addresses are the version with git tag `testnet-v2`, the same code as in this document. The older `testnet-v1` addresses are in `deployments/84532-testnet-v1.json`.
 
 | Contract | Address on Base Sepolia |
 |---|---|
-| TradeCore | [`0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10`](https://base-sepolia.blockscout.com/address/0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10) |
-| RockPaperScissors | [`0x56B909901e9F3a8593E1a89A49814A97De96b705`](https://base-sepolia.blockscout.com/address/0x56B909901e9F3a8593E1a89A49814A97De96b705) |
-| Jury | [`0xE363b574002AD9f9EeD9f925F14Ef27040842495`](https://base-sepolia.blockscout.com/address/0xE363b574002AD9f9EeD9f925F14Ef27040842495) |
-| Delivery | [`0xf681b91eD5B26180Bdc1b8056Ac47865F6439069`](https://base-sepolia.blockscout.com/address/0xf681b91eD5B26180Bdc1b8056Ac47865F6439069) |
+| TradeCore | [`0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4`](https://base-sepolia.blockscout.com/address/0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4) |
+| RockPaperScissors | [`0x72c216E0ffE3e1132945790b58fD3A34a72F35e6`](https://base-sepolia.blockscout.com/address/0x72c216E0ffE3e1132945790b58fD3A34a72F35e6) |
+| Jury | [`0x5351839280dc36A2cA3126d5930006CC4012ea3c`](https://base-sepolia.blockscout.com/address/0x5351839280dc36A2cA3126d5930006CC4012ea3c) |
+| Delivery | [`0x3191369ef2607efcccb88a8Ce68fc32bb880C16e`](https://base-sepolia.blockscout.com/address/0x3191369ef2607efcccb88a8Ce68fc32bb880C16e) |
+| OpenRps | [`0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219`](https://base-sepolia.blockscout.com/address/0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219) |
+| Poll | [`0xeDdb0ad308d32A1d66faaA94599184be7e0C82A9`](https://base-sepolia.blockscout.com/address/0xeDdb0ad308d32A1d66faaA94599184be7e0C82A9) |
 
 ## 1. The idea
 
@@ -97,7 +99,7 @@ sequenceDiagram
 
 **Three or more players: test money only.** Friends can gang up on one honest player. If that player reveals first, a friend can hide a losing move so the other friend wins, which cuts the honest player's chance from 33% to 17% with three players. The contract does not block this yet. Future work: play in pairs, knockout style, with a random bye.
 
-**Open board (two players who never met).** Built and tested on the local chain, not deployed. One player posts a hidden move with a stake and a 10% deposit. Anyone can claim the seat by paying the same stake, then has 30 minutes to send a move. The poster reveals within 4 or 24 hours. Whoever misses a deadline loses everything they put in. Rules, costs and known ways to cheat: [design/open-board.md](design/open-board.md).
+**Open board (two players who never met).** On Base Sepolia. One player posts a hidden move with a stake and a 10% deposit. Anyone can claim the seat by paying the same stake, then has 30 minutes to send a move. The poster reveals within 4 or 24 hours. Whoever misses a deadline loses everything they put in. Rules, costs and known ways to cheat: [design/open-board.md](design/open-board.md).
 
 ### 4.2 Delivery
 

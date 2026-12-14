@@ -1,6 +1,6 @@
 # Open board: contract design
 
-Built in steps 3 and 4, on the local chain only: `contracts/OpenRps.sol`, plus two new actions in `contracts/TradeCore.sol`. Not deployed.
+Built in steps 3 and 4: `contracts/OpenRps.sol`, plus two new actions in `contracts/TradeCore.sol`. On Base Sepolia since 14 December 2026 (git tag `testnet-v2`).
 
 **In one sentence:** a poster locks a stake, a deposit and a hidden move; the first taker pays to claim the seat and then sends a move; the poster reveals, and the pot is split between those two people.
 
@@ -178,7 +178,7 @@ It reads the chain through its own connection, not the wallet's, and counts ever
 - After a reload or a closed tab the page opens on the move, even before the wallet is unlocked: the address is remembered and the chain does the rest.
 - After 5 seconds without arrival the site asks the wallet's connection for the signed move and sends it through its own. After 15 seconds it says so and offers to send again. If both arrive, the contract refuses the second one, which costs a small fee.
 
-**The reveal:** the page opens on it when a poster returns. The secret is sent only if both connections, the site's and the wallet's, show the taker's move. One lying server is not enough to get the secret early. Two working together are.
+**The reveal:** the page opens on it when a poster returns. The secret is sent only if every server on the site's list that works, and the wallet's connection, show the taker's move. MetaMask often uses the same server as the site, so one answer of ours would not be enough. One lying server cannot get the secret early. It can if the site's other server is down at that moment, or if both lie together.
 
 ### What can be faked, and for how much
 

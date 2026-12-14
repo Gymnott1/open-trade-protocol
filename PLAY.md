@@ -4,14 +4,16 @@ Base Sepolia is a public test network. Its ETH is free and has no value. Never u
 
 You need [Node.js](https://nodejs.org) 22.13 or newer.
 
-The contracts everyone plays on, also recorded in `deployments/84532.json`:
+The contracts everyone plays on (git tag `testnet-v2`), also recorded in `deployments/84532.json`. The website uses TradeCore, OpenRps and Poll. The older version is in `deployments/84532-testnet-v1.json`.
 
 | Contract | Address on Base Sepolia |
 |---|---|
-| TradeCore | [`0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10`](https://base-sepolia.blockscout.com/address/0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10) |
-| RockPaperScissors | [`0x56B909901e9F3a8593E1a89A49814A97De96b705`](https://base-sepolia.blockscout.com/address/0x56B909901e9F3a8593E1a89A49814A97De96b705) |
-| Jury | [`0xE363b574002AD9f9EeD9f925F14Ef27040842495`](https://base-sepolia.blockscout.com/address/0xE363b574002AD9f9EeD9f925F14Ef27040842495) |
-| Delivery | [`0xf681b91eD5B26180Bdc1b8056Ac47865F6439069`](https://base-sepolia.blockscout.com/address/0xf681b91eD5B26180Bdc1b8056Ac47865F6439069) |
+| TradeCore | [`0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4`](https://base-sepolia.blockscout.com/address/0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4) |
+| RockPaperScissors | [`0x72c216E0ffE3e1132945790b58fD3A34a72F35e6`](https://base-sepolia.blockscout.com/address/0x72c216E0ffE3e1132945790b58fD3A34a72F35e6) |
+| Jury | [`0x5351839280dc36A2cA3126d5930006CC4012ea3c`](https://base-sepolia.blockscout.com/address/0x5351839280dc36A2cA3126d5930006CC4012ea3c) |
+| Delivery | [`0x3191369ef2607efcccb88a8Ce68fc32bb880C16e`](https://base-sepolia.blockscout.com/address/0x3191369ef2607efcccb88a8Ce68fc32bb880C16e) |
+| OpenRps | [`0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219`](https://base-sepolia.blockscout.com/address/0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219) |
+| Poll | [`0xeDdb0ad308d32A1d66faaA94599184be7e0C82A9`](https://base-sepolia.blockscout.com/address/0xeDdb0ad308d32A1d66faaA94599184be7e0C82A9) |
 
 ## 1. Set up (each player, on their own computer)
 
@@ -61,7 +63,7 @@ Player 2 sends their address to player 1. Then:
 
 Use the game number that `new` prints instead of 5. `node scripts/play.js status 5` shows whose turn it is and the next command.
 
-- **If your friend never pays:** run `node scripts/play.js cancel 5`, then `withdraw`. On the contracts that are on Base Sepolia now (`testnet-v1`) this works only after the 24 hours to pay are over. The next version lets a player who paid cancel at once. Once everyone has paid, nobody can cancel.
+- **If your friend never pays:** run `node scripts/play.js cancel 5`, then `withdraw`. A player who paid can do this at once. Once everyone has paid, nobody can cancel.
 - Each phase lasts 10 minutes. If you do not commit and reveal in time, you lose your stake. Only run `start` when both of you are ready.
 - If you see "No chain answers", your connection dropped and nothing was sent. Run the same command again.
 - Reveal from the same computer you committed from: the secret for your move is saved there, in `.secrets/`.
@@ -71,9 +73,10 @@ Use the game number that `new` prints instead of 5. `node scripts/play.js status
 ## For the person who deploys
 
 ```bash
-npm run deploy:testnet    # deploys the contracts and writes deployments/84532.json
+npm run deploy:testnet    # deploys the contracts and writes deployments/84532.json. Copy the new addresses to web/js/deployment.js
 npm run verify:testnet    # publishes the source code on Blockscout and Sourcify
 npm run game:testnet      # plays one full game against a second test wallet
+npm run board:testnet     # plays one full game of the open board, with the website's own code
 ```
 
 To invite a friend, commit `deployments/84532.json` and make a zip. It holds only files in git, so `.env` and `.secrets/` stay out:
@@ -127,4 +130,42 @@ Runs on your computer only. Nothing is published.
 1. `npm run web`, then open http://127.0.0.1:8080/ in two different browsers.
 2. Press **Find an opponent** in both, or **Invite a friend** in one and open the link in the other.
 
-The messages go over five public Nostr relays, listed in `web/js/config.js`. Test money, stats, leaders and vote stay closed there until the new contracts are on the test network. `npm run test:web` runs the website's tests with a chain and relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen, with made-up data.
+The messages go over five public Nostr relays, listed in `web/js/config.js`. Test money, stats, leaders and the vote use the contracts on Base Sepolia; see the next part. `npm run test:web` runs the website's tests with a chain and relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen, with made-up data.
+
+## The website with MetaMask, on the test network
+
+The site runs on your computer. The contracts are on Base Sepolia, so **everything you send there is public and stays**. Test ETH only.
+
+**Before you start**
+
+1. Use two browsers that don't share anything: Chrome and Firefox, or two Chrome profiles. Two tabs of one browser would be one player.
+2. Install [MetaMask](https://metamask.io/download) in both. In each, **make a new wallet just for this test**. Never use a wallet that ever held real money. MetaMask's recovery phrase stays in MetaMask: no page, file or person needs it, and this site never asks for it.
+3. Get test ETH for both addresses from a faucet in part 2 above. 0.0003 each is enough for the smallest stake.
+4. Run `npm run web` and open http://127.0.0.1:8080/ in both browsers. Stop it at the end with `Ctrl+C`.
+
+**Play one game**
+
+| | Browser 1: the poster | Browser 2: the taker | What you should see |
+|---|---|---|---|
+| 1 | **Test money**, then **Post a move** | **Test money** | "Test network" stays at the top |
+| 2 | Choose paper and stake **0.0001**, then **Post paper** | | |
+| 3 | MetaMask: connect. If it asks to add or change to Base Sepolia, say yes | | The site refuses every other network |
+| 4 | **Back up with my wallet**, then sign the same text twice | | It's free. The text starts with "Open Trade Protocol, test network" |
+| 5 | MetaMask shows 0.00011 test ETH. Confirm | | "Posted". The challenge appears for the taker within half a minute |
+| 6 | | **Take**, read the two steps, **Claim for 0.0001**, connect, confirm | MetaMask shows 0.0001 |
+| 7 | | Wait for "Send your move" and the 30 minute countdown. **Reload the page once** | The same countdown comes back |
+| 8 | | Choose rock, **Send rock**, confirm | "Your move is in" |
+| 9 | "Reveal now" shows up by itself. **Reveal paper**, confirm | Wait | "You win" here, "You lose" there |
+| 10 | **Collect 0.00021**, confirm | | The money is in MetaMask a few seconds later |
+
+Then look at **Stats** and **Leaders**: one more finished game, and both wallets in the list.
+
+**Vote with a wallet**
+
+1. Open **Vote** and choose **With wallet** first.
+2. Press **Yes** or **No**, then confirm. MetaMask shows 0 test ETH and a small fee.
+3. The result shows your vote. Reload: the same wallet cannot vote again.
+
+One wallet has one vote and it can't be changed. The **Free** vote goes to public relays, and nobody can take it back.
+
+**If something looks wrong,** write down the step, the words on the page and what MetaMask says. If the taker's countdown is running, send a move first: without one, the stake is lost.

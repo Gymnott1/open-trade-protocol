@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, describe, it } from "node:test";
 import { serve } from "../scripts/serve-web.js";
 import { RELAYS } from "../web/js/config.js";
+import deployment from "../web/js/deployment.js";
 import { chrome, firefox } from "./browser.js";
 import { startRelay } from "../scripts/local/relay.js";
 
+/** Free play needs no chain, and tests must not ask the public one. */
+const closed = { "/js/deployment.js": "export default null;" };
 const pick = (p, move) => p.click(`[data-move=${move}]`);
 const title = (p, text) => p.until(`document.querySelector("#stage h1")?.textContent.includes(${JSON.stringify(text)})`, 20_000);
 const both = (f) => Promise.all([f(a), f(b)]);
@@ -14,7 +17,7 @@ let a, b, relays, site, home;
 const games = (openSecond) => () => {
   before(async () => {
     relays = [await startRelay(), await startRelay()];
-    site = await serve({ relays: relays.map((r) => r.url) });
+    site = await serve({ relays: relays.map((r) => r.url), files: closed });
     home = `${site.url}?relays=${relays.map((r) => r.url)}`;
     [a, b] = [await chrome(), await openSecond()];
   });
@@ -125,18 +128,18 @@ describe("One browser", () => {
   before(async () => { server = await serve(); p = await chrome({ offline: true }); });
   after(async () => { await p?.end(); await server?.stop(); });
 
-  it("the real page asks for the listed relays and nothing else (blocked here, so nothing was sent)", async () => {
+  it("the real page asks for the listed relays and chain servers and nothing else (blocked here, so nothing was sent)", async () => {
     await p.go(server.url);
     await p.until("document.querySelector('[data-act=find]')");
     await new Promise((r) => setTimeout(r, 1500));
     const elsewhere = new Set(p.seen.urls.filter((u) => !u.startsWith(server.url)).map((u) => u.replace(/\/$/, "")));
-    assert.deepEqual([...elsewhere].sort(), [...RELAYS].sort());
+    assert.deepEqual([...elsewhere].sort(), [...RELAYS, ...deployment.rpcs].sort());
     assert.match(await p.text(), /Connecting…/);
   });
 
   it("a copied tab becomes another player", async () => {
     const relay = await startRelay();
-    const local = await serve({ relays: [relay.url] });
+    const local = await serve({ relays: [relay.url], files: closed });
     try {
       await p.go(`${local.url}?relays=${relay.url}`);
       await p.click("[data-act=invite]");

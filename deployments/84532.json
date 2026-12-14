@@ -1,0 +1,66 @@
+{
+  "chainId": 84532,
+  "network": "Base Sepolia",
+  "deployer": "0x9886fCf20Cc69b4fbb2A11d0E7A77CD44c7493e6",
+  "deployedAt": "2026-12-14T13:26:04.830Z",
+  "contracts": {
+    "TradeCore": "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4",
+    "RockPaperScissors": "0x72c216E0ffE3e1132945790b58fD3A34a72F35e6",
+    "Jury": "0x5351839280dc36A2cA3126d5930006CC4012ea3c",
+    "Delivery": "0x3191369ef2607efcccb88a8Ce68fc32bb880C16e",
+    "OpenRps": "0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219",
+    "Poll": "0xeDdb0ad308d32A1d66faaA94599184be7e0C82A9"
+  },
+  "details": {
+    "TradeCore": {
+      "args": [],
+      "transaction": "0xd1609324c1ff8a502d0d8117b78f41c62dd924dbb9350b73bdce2bf833285195",
+      "block": 71664406
+    },
+    "RockPaperScissors": {
+      "args": [
+        "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4"
+      ],
+      "transaction": "0xe1afe27fa35c0c6d53911b19fa7fd7555d11a5a40ad39062e7054424d7af9eaf",
+      "block": 71664418
+    },
+    "Jury": {
+      "args": [
+        "1000000000000000",
+        "3000000000000000",
+        "3600",
+        "86400"
+      ],
+      "transaction": "0xc4744190e4e0aa46734bd79bb050c279b4701538ffa40c44a19fc9783836b7dd",
+      "block": 71664434
+    },
+    "Delivery": {
+      "args": [
+        "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4",
+        "0x5351839280dc36A2cA3126d5930006CC4012ea3c",
+        "3600"
+      ],
+      "transaction": "0x8bcc1cd9abac5cb60dd681bcd03a17171813709fa0d78af73103b11debe8f867",
+      "block": 71664447
+    },
+    "OpenRps": {
+      "args": [
+        "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4"
+      ],
+      "transaction": "0x22697a991fc52e21c4a9ba989a2edbc71f46df4f61f206da6521d26a988e3e5c",
+      "block": 71664464
+    },
+    "Poll": {
+      "args": [],
+      "transaction": "0x817d972c96ec8012bc27f4f4b66b55b5aed0c1976bb95405070bbb23952dccf7",
+      "block": 71664478
+    }
+  },
+  "settings": {
+    "jurorStake": "0.001",
+    "disputeDeposit": "0.003",
+    "juryWindow": 3600,
+    "answerWindow": 86400,
+    "riderWait": 3600
+  }
+}

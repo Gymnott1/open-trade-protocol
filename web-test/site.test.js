@@ -15,10 +15,10 @@ const WEB = path.join(import.meta.dirname, "..", "web");
 const file = (name) => readFile(path.join(WEB, name), "utf8");
 
 describe("The website", () => {
-  it("may contact only the relays in the list, and runs no code from elsewhere", async () => {
+  it("may contact only the relays and the chain servers in the lists, and runs no code from elsewhere", async () => {
     const html = await file("index.html");
     const rules = Object.fromEntries(/Content-Security-Policy" content="([^"]+)"/.exec(html)[1].split("; ").map((r) => [r.split(" ")[0], r.split(" ").slice(1)]));
-    assert.deepEqual(rules["connect-src"], RELAYS);
+    assert.deepEqual(rules["connect-src"], [...RELAYS, ...deployment.rpcs]);
     assert.deepEqual([rules["default-src"], rules["script-src"], rules["style-src"]], [["'none'"], ["'self'"], ["'self'"]]);
     assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//);
   });
@@ -26,15 +26,20 @@ describe("The website", () => {
   it("our own files have no addresses of other sites, inline styles, or emoji", async () => {
     for (const name of ["index.html", "style.css", ...(await readdir(path.join(WEB, "js"))).map((f) => `js/${f}`)]) {
       const text = await file(name);
-      assert.doesNotMatch(text, /https?:\/\//, name);
+      if (name === "js/deployment.js") assert.deepEqual(text.match(/https?:\/\/[^"]+/g), [...deployment.rpcs, deployment.explorer]);
+      else assert.doesNotMatch(name === "index.html" ? text.replace(/<meta http-equiv[^>]+>/, "") : text, /https?:\/\//, name);
       assert.doesNotMatch(text, / style="|\son\w+="/, name);
       assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, name);
       if (name !== "js/config.js" && name !== "index.html") assert.doesNotMatch(text, /wss:\/\//, name);
     }
   });
 
-  it("is closed for test money until the contracts are on the test network, and the local wallet is not part of it", async () => {
-    assert.equal(deployment, null);
+  it("plays on the contracts in the deployment record, on the test network only, and the local wallet is not part of it", async () => {
+    const { chainId, contracts } = JSON.parse(await readFile(path.join(WEB, "..", "deployments", "84532.json"), "utf8"));
+    assert.equal(chainId, 84532);
+    const { core, board, poll, name } = deployment;
+    assert.deepEqual([deployment.chainId, name, core, board, poll], [84532, "Base Sepolia", contracts.TradeCore, contracts.OpenRps, contracts.Poll]);
+    assert.ok(deployment.rpcs.length >= 2 && deployment.rpcs.every((u) => /^https:\/\/[\w.-]*sepolia[\w.-]*$/.test(u)), "two test network servers, without a path or a key");
     const files = await readdir(WEB, { recursive: true });
     for (const f of files.filter((x) => /\.(js|html)$/.test(x) && !x.startsWith("vendor"))) assert.doesNotMatch(await file(f), /Test tools|test-wallet|evm_|hardhat/i, f);
   });

@@ -195,7 +195,7 @@ describe("Cheating with messages", () => {
       { ...good, content: good.content.replace("paper", "rock") },       // changed text
       { ...good, created_at: good.created_at + 1 },                       // changed time
       { ...thief, pubkey: b.me },                                         // someone else's signature
-      { ...good, sig: `00${good.sig.slice(2)}` },
+      { ...good, sig: `${good.sig.startsWith("00") ? "01" : "00"}${good.sig.slice(2)}` },
       { ...good, id: randomHex() },
     ];
     for (const f of forgeries) { assert.equal(isGenuine(f), false); w.queue.push(f); }

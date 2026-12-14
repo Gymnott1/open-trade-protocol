@@ -293,6 +293,44 @@ describe("Test money without a screen", () => {
       assert.deepEqual([a.m.jobs.get(`reveal:${id}`).why, sent()], ["early", n]);
     });
 
+    it("one lying server is not enough to get the secret, even if the wallet uses that same server", async () => {
+      const [a, b] = [await player(), await player()];
+      const id = await post(a);
+      await claim(b, id);
+      // The first server and the wallet, which asks that same server, both say: the taker moved. The second server tells the truth.
+      const { chain } = a.m, { request } = a.wallet, real = globalThis.fetch;
+      const { Chain: C } = await import("../web/js/chain.js");
+      const [truth] = await chain.ask([chain.page(id + 1, 1)]);
+      const words = truth.slice(2).match(/.{64}/g);
+      words[2 + 7] = "1".padStart(64, "0");
+      const lie = `0x${words.join("")}`; // two words describe the list, then the taker's move is the eighth field
+      assert.deepEqual([C.games(truth)[0].move, C.games(lie)[0].move], [0, 1]);
+      const down = new Set();
+      chain.rpcs = ["http://liar.test", "http://honest.test"];
+      chain.fetch = async (url, options) => {
+        if (down.has(url)) throw new Error("down");
+        if (url === "http://honest.test") return real(local.url, options);
+        const asked = [JSON.parse(options.body)].flat();
+        return { json: async () => asked.map((q) => ({ jsonrpc: "2.0", id: q.id, result: q.method === "eth_call" ? lie : { number: "0xffffff", timestamp: "0xffffffff" } })) };
+      };
+      a.wallet.request = async function (q) { return q.method === "eth_call" ? lie : request.call(this, q); };
+      const sent = () => a.wallet.asked.filter((m) => m === "eth_sendTransaction").length;
+      const n = sent();
+      await a.m.reveal(game(a, id));
+      assert.deepEqual([a.m.jobs.get(`reveal:${id}`).why, sent()], ["early", n]);
+      // After a real move it works, also while one server is down and another stands still: a poster must not lose to an outage.
+      await b.m.play(id, "scissors");
+      a.wallet.request = request;
+      down.add("http://liar.test");
+      chain.rpcs.push("http://still.test");
+      const honest = chain.fetch;
+      chain.fetch = async (url, options) => (url !== "http://still.test" ? honest(url, options)
+        : { json: async () => [JSON.parse(options.body)].flat().map((q) => ({ jsonrpc: "2.0", id: q.id, result: q.method === "eth_call" ? truth : { number: "0x1", timestamp: "0x1" } })) });
+      await a.m.reveal(game(a, id));
+      await see(b);
+      assert.equal(is(b, id), "lose");
+    });
+
     it("late: the taker collects, the poster sees what happened", async () => {
       const [a, b] = [await player(), await player()];
       const id = await post(a);

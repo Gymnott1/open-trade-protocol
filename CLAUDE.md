@@ -14,5 +14,5 @@ A trade protocol that nobody owns: expensive to cheat, cheap for honest users, h
 
 ## Facts
 
-- `testnet-v1` is the code deployed on Base Sepolia (`deployments/84532.json`). Newer code on `main` has only run on a local chain.
+- `testnet-v2` is the code deployed on Base Sepolia (`deployments/84532.json`). The website plays on it through `web/js/deployment.js`. `testnet-v1` is older (`deployments/84532-testnet-v1.json`).
 - `MVP.md` contains a copy of the contracts. Run `npm run docs` after changing one; a test checks it.

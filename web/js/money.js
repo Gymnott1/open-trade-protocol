@@ -395,17 +395,18 @@ export class Money {
     return this.saved.moves[game.fingerprint] ?? null;
   }
 
-  /** Never before the taker's move is on the chain, and only if the wallet's connection says so too: whoever sees the secret earlier can claim and win. */
+  /** Never before the taker's move is on the chain: whoever sees the secret earlier can choose the winning move.
+   *  All our servers and the wallet must show the move. The wallet often uses one of the same servers, so it is not enough to ask one of ours. */
   async reveal(game) {
     const mine = this.hidden(game);
     const key = `reveal:${game.id}`;
     const failed = (why) => { const job = { key, what: "reveal", id: game.id, from: this.me }; this.jobs.set(key, job); this.fail(job, why); };
     if (!this.provider) return failed("locked");
     try {
-      const [own] = await this.chain.ask([this.chain.page(game.id + 1, 1)]);
+      const own = await this.chain.askAll(this.chain.page(game.id + 1, 1));
       const { to, data } = this.chain.view(this.chain.board, "page(uint256,uint256)", game.id + 1, 1)[1];
       const other = await this.provider.request({ method: "eth_call", params: [{ to, data }, "latest"] });
-      if (![own, other].every((x) => typeof x === "string" && Chain.games(x)[0]?.move > 0)) return failed("early");
+      if (!own.length || ![...own, other].every((x) => typeof x === "string" && Chain.games(x)[0]?.move > 0)) return failed("early");
     } catch (e) { return failed(reason(e) === "other" ? "early" : reason(e)); }
     return this.send(key, this.chain.reveal(game.id, MOVE_IDS[mine.move], mine.secret), { move: mine.move });
   }
