@@ -9,3 +9,4 @@ coverage/
 .secrets/
 .player2/
 deployments/31337.json
+design/step*/

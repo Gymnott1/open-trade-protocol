@@ -1,5 +1,5 @@
 // What the player sees. Every function turns plain data into HTML and does nothing else, so tests can show any state.
-import { HANDS, ICONS } from "./icons.js";
+import { HANDS } from "./icons.js";
 
 export const esc = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 export const NAMES = { rock: "Rock", paper: "Paper", scissors: "Scissors" };
@@ -12,11 +12,11 @@ export const actions = (...buttons) => `<div class="actions">${buttons.join("")}
 export const words = (title, text = "") => `<div class="words"><h1 tabindex="-1">${title}</h1>${text ? `<p>${text}</p>` : ""}</div>`;
 export const disc = (move, kind = "", name = "") => `<figure class="disc ${kind}">
   <div>${move ? HANDS[move] : '<span class="unknown">?</span>'}</div>${name ? `<figcaption>${name}</figcaption>` : ""}</figure>`;
-export const duel = (a, b) => `<div class="duel">${a}${b}</div>`;
+export const duel = (a, b) => `<div class="duel">${a}<b aria-hidden="true">VS</b>${b}</div>`;
 
 const TABS = { play: "Play", stats: "Stats", leaders: "Leaders", vote: "Vote" };
 export const tabs = (now, alert = false) => Object.entries(TABS).map(([id, name]) =>
-  `<button type="button" data-act="tab" data-tab="${id}"${id === now ? ' aria-current="page"' : ""}>${ICONS[id]}<span>${name}</span>${
+  `<button type="button" data-act="tab" data-tab="${id}"${id === now ? ' aria-current="page"' : ""}>${name}${
     id === "play" && alert ? '<b class="dot"><span class="hidden">your move</span></b>' : ""}</button>`).join("");
 
 export const modes = (now) => `<div class="modes" role="group" aria-label="Kind of game">${
@@ -37,13 +37,12 @@ const trio = `<div class="trio" aria-hidden="true">${HANDS.rock}${HANDS.scissors
 
 const FREE = {
   home: ({ online }) => `${trio}${words("Beat a stranger", "Free. No wallet, no sign-up.")}
-    <button type="button" class="big" data-act="find">Find a game</button>
-    ${actions(button("invite", `${ICONS.link}Invite a friend`))}
-    <p class="small">${online > 1 ? `${online} here now, approximate` : "You may be the only one here right now"}</p>`,
+    <p class="small">${online > 1 ? `${online} here now, approximate` : "You may be the only one here right now"}</p>
+    ${actions(button("find", "Find an opponent", "strong"), button("invite", "Invite a friend"))}`,
 
   seek: ({ looking, long }) => `${radar(HANDS.scissors)}
     ${words("Looking for someone", long ? "Nobody free yet. Invite a friend?" : looking > 1 ? `${looking} looking now, approximate` : "Waiting for another player")}
-    ${actions(button("invite", `${ICONS.link}Invite a friend`), button("stop", "Stop"))}`,
+    ${actions(button("invite", "Invite a friend"), button("stop", "Stop"))}`,
 
   invite: ({ link, canShare, copied }) => `${radar(HANDS.paper)}
     ${words("Waiting for your friend", "Send this link and keep this page open. It works once.")}
@@ -51,7 +50,7 @@ const FREE = {
     ${actions(button("copy", copied ? "Copied" : "Copy link", "strong"), canShare ? button("share", "Share") : "", button("stop", "Stop"))}`,
 
   join: () => `${trio}${words("A friend wants to play", "Rock, paper, scissors. Free, no wallet.")}
-    <button type="button" class="big" data-act="join">Join</button>${actions(button("stop", "Not now"))}`,
+    ${actions(button("join", "Join", "strong"), button("stop", "Not now"))}`,
 
   joining: () => `${radar(HANDS.rock)}${words("Joining your friend")}${actions(button("stop", "Stop"))}`,
 
@@ -61,8 +60,8 @@ const FREE = {
   full: () => `${disc(null, "quiet")}${words("This link is used up", "A link works once. Ask your friend for a new one.")}
     ${actions(button("find", "Find a stranger", "strong"), button("stop", "Close"))}`,
 
-  pick: ({ until, round, friend }) => `${words(round > 1 ? `Round ${round}. Choose` : "Choose", `Against ${friend ? "your friend" : "a stranger"}. You can't change it.`)}
-    ${picks()}<div class="ring">${clock(until)}</div>${actions(button("leave", "Leave", "quiet"))}`,
+  pick: ({ until, round, friend }) => `${words(round > 1 ? `Round ${round}. Choose` : "Choose", `Against ${friend ? "your friend" : "a stranger"}. One tap locks it in.`)}
+    <div class="ring">${clock(until)}</div>${picks()}${button("leave", "Leave", "quiet")}`,
 
   locked: ({ mine, until }) => `${duel(disc(mine, "me set", "You"), disc(null, "waiting", "Them"))}
     ${words("Locked in", "They can't see your move until theirs is locked in too.")}

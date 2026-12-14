@@ -91,6 +91,6 @@ Send them `open-trade-protocol.zip`. They unzip it, open a terminal in the folde
 Runs on your computer only. Nothing is published.
 
 1. `npm run web`, then open http://127.0.0.1:8080/ in two different browsers.
-2. Press **Find a game** in both, or **Invite a friend** in one and open the link in the other.
+2. Press **Find an opponent** in both, or **Invite a friend** in one and open the link in the other.
 
 The messages go over five public Nostr relays, listed in `web/js/config.js`. `npm run test:web` runs the website's tests with relays on this computer. They need Chrome and Firefox. `node web-test/shots.js some-folder` saves a picture of every screen; the test money, stats, leaders and vote pictures show made-up data.

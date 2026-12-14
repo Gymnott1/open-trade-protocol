@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Open Trade design direction</title>
+<style>
+:root{--bg:#0a0c11;--card:#141821;--line:#242a37;--text:#f3f5f9;--mute:#8c95a8;--accent:#c6f65a;--ink:#10140a;--lose:#ff7a7a;--r:22px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:radial-gradient(90% 55% at 50% 0,#1b2233,var(--bg) 70%);color:var(--text);height:100dvh;overflow:hidden}
+.app{height:100dvh;max-width:1080px;margin:auto;display:grid;grid-template-rows:auto 1fr auto;gap:12px;padding:14px 16px}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.brand{font-weight:800;letter-spacing:-.02em}
+.pill{font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:99px;padding:6px 11px}
+.pill b{color:var(--accent)}
+main{min-height:0;display:grid;gap:16px}
+.view{display:none;min-height:0;flex-direction:column;gap:12px}.view.on{display:flex}
+h1{font-size:clamp(30px,8.5vw,52px);line-height:1;letter-spacing:-.045em}
+.mute{color:var(--mute);font-size:14px;line-height:1.45}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
+.duel{display:flex;align-items:center;gap:18px}
+.orb{width:clamp(96px,30vw,150px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-size:clamp(46px,14vw,72px);background:var(--card);border:2px solid var(--line)}
+.orb.win{border-color:var(--accent);box-shadow:0 0 50px #c6f65a55}
+.orb.wait{animation:pulse 1.2s infinite}@keyframes pulse{50%{opacity:.4}}
+@media(prefers-reduced-motion:reduce){.orb.wait{animation:none}}
+.moves{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+.move{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 0;font-size:40px;transition:transform .12s,border-color .12s}
+.move span{display:block;font-size:13px;color:var(--mute);margin-top:4px}
+.move:hover,.move:focus-visible{border-color:var(--accent);transform:translateY(-3px)}
+.cta{background:var(--accent);color:var(--ink);font-weight:750;border-radius:99px;padding:17px;width:100%;font-size:16px}
+.ghost{border:1px solid var(--line);border-radius:99px;padding:14px;width:100%}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border-radius:99px;padding:4px}
+.seg button{padding:10px;border-radius:99px;color:var(--mute)}.seg .sel{background:var(--line);color:var(--text)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.num{font-size:28px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.li{display:grid;grid-template-columns:28px 1fr auto;padding:11px 4px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;font-size:14px}
+.li.me{background:#c6f65a18;border-radius:12px;border:0;padding-inline:10px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);background:#141821d9;border:1px solid var(--line);border-radius:99px;padding:5px;backdrop-filter:blur(12px)}
+nav button{padding:11px 0;border-radius:99px;color:var(--mute);font-size:13px;font-weight:600}
+nav .sel{background:var(--text);color:var(--bg)}
+aside{display:none}
+@media(min-width:860px){#controls{width:min(460px,100%);justify-self:center;margin:0 auto}aside{align-self:center}main{grid-template-columns:1fr 320px}aside{display:flex;flex-direction:column;gap:12px}nav{width:460px;justify-self:start;margin-left:max(0px,calc((100% - 320px - 16px - 460px)/2))}}
+</style></head><body><div class="app">
+<header><span class="brand">Open Trade</span><span class="pill"><b>●</b> 12 online · test network</span></header>
+<main>
+<div>
+ <section class="view on" id="play" style="height:100%">
+  <div class="stage" id="stage"></div><div id="controls" style="display:grid;gap:10px"></div>
+ </section>
+ <section class="view" id="stats"><h1>Live stats</h1><p class="mute">Example numbers. Anyone can recompute the real ones.</p>
+  <div class="grid"><div class="card"><div class="num">0.0042</div><div class="mute">ETH staked</div></div><div class="card"><div class="num">21</div><div class="mute">games</div></div><div class="card"><div class="num">3</div><div class="mute">being played</div></div><div class="card"><div class="num">2</div><div class="mute">waiting</div></div></div></section>
+ <section class="view" id="leaders"><h1>Leaders</h1><p class="mute">Example numbers. Self-play can inflate these.</p><div>
+  <div class="li"><b>1</b><span>0x41c2…9ae0</span><b>+0.0090</b></div><div class="li"><b>2</b><span>0xc3f5…2b18</span><b>+0.0060</b></div><div class="li"><b>3</b><span>0xb70d…11f4</span><b>+0.0040</b></div><div class="li"><b>4</b><span>0x5e93…c08b</span><b>+0.0040</b></div><div class="li me"><b>23</b><span>You</span><b>−0.0001</b></div></div></section>
+ <section class="view" id="vote"><h1>Would you use it?</h1><div class="card mute">Trade directly with strangers: code holds the money, and randomly picked users who stake money settle disputes. No company or government controls the code. Laws still apply to users, and mistakes may be impossible to reverse.</div>
+  <p><b>Do you like this idea?</b></p><div class="grid"><button class="ghost" onclick="voted('yes')">Yes</button><button class="ghost" onclick="voted('no')">No</button></div><p class="mute" id="said"></p></section>
+</div>
+<aside><div class="card"><div class="num">0.0042</div><div class="mute">ETH staked (example)</div></div><div class="card mute">Both moves stay hidden until both are locked in.</div></aside>
+</main>
+<nav><button class="sel" data-v="play">Play</button><button data-v="stats">Stats</button><button data-v="leaders">Leaders</button><button data-v="vote">Vote</button></nav>
+</div>
+<script>
+const M={Rock:'✊',Paper:'✋',Scissors:'✌️'},$=i=>document.getElementById(i);let t;
+function home(){clearTimeout(t);$('stage').innerHTML='<div style="font-size:64px">✊ ✋ ✌️</div><h1>Beat a<br>stranger.</h1><p class="mute">Moves stay hidden until both are locked.</p>';
+$('controls').innerHTML='<div class="seg"><button class="sel">Free</button><button>Test money</button></div><button class="cta" onclick="find()">Find an opponent</button><button class="ghost">Invite a friend</button>'}
+function orbs(a,b,ca='',cb=''){return `<div class="duel"><div class="orb ${ca}">${a}</div><b class="mute">VS</b><div class="orb ${cb}">${b}</div></div>`}
+function find(){$('stage').innerHTML=orbs('🙂','…','','wait')+'<h1>Matching</h1>';$('controls').innerHTML='<button class="ghost" onclick="home()">Cancel</button>';t=setTimeout(choose,1100)}
+function choose(){$('stage').innerHTML=orbs('?','?','','wait')+'<h1>Your move</h1><p class="mute">One tap locks it in · 0:20</p>';
+$('controls').innerHTML='<div class="moves">'+Object.entries(M).map(([n,e])=>`<button class="move" onclick="play('${n}')">${e}<span>${n}</span></button>`).join('')+'</div>'}
+function play(n){$('stage').innerHTML=orbs(M[n],'?','','wait')+'<h1>Locked in</h1>';$('controls').innerHTML='';
+t=setTimeout(()=>{const k=Object.keys(M),o=k[Math.random()*3|0],d=(k.indexOf(n)-k.indexOf(o)+3)%3;
+$('stage').innerHTML=orbs(M[n],M[o],d==1?'win':'',d==2?'win':'')+`<h1 style="color:${d==1?'var(--accent)':d==2?'var(--lose)':'inherit'}">${d==1?'You win':d==2?'You lose':'Draw'}</h1><p class="mute">${n} vs ${o}</p>`;
+$('controls').innerHTML='<button class="cta" onclick="choose()">Play again</button><button class="ghost" onclick="home()">Home</button>'},900)}
+function voted(v){$('said').textContent='You chose '+v+'. This preview does not record votes.'}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,.view').forEach(e=>e.classList.remove('sel','on'));b.classList.add('sel');$(b.dataset.v).classList.add('on')});
+home();
+</script></body></html>

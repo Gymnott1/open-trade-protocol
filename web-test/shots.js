@@ -16,7 +16,7 @@ const CHECK = `(() => {
   if (page.scrollHeight > H) bad.push("scrolls: " + page.scrollHeight + " high");
   if (page.scrollWidth > W) bad.push("scrolls sideways: " + page.scrollWidth);
   const inside = document.querySelector("dialog[open]") ?? document.body;
-  for (const e of inside.querySelectorAll("button, a, input, h1, h2, p, li, figure, td, dd, .big")) {
+  for (const e of inside.querySelectorAll("button, a, input, h1, h2, p, li, figure, td, dd")) {
     if (!shown(e) || e.closest(".hidden")) continue;
     const r = e.getBoundingClientRect();
     if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1) bad.push("outside: " + name(e));
