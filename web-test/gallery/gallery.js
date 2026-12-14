@@ -81,10 +81,10 @@ for (const what of ["post", "claim", "move", "reveal", "collect"]) {
   screens[`money-sent-${what}`] = panel(show.waiting({ job: job(what, "sent"), until, link: "#" }));
   screens[`money-late-${what}`] = panel(show.waiting({ job: job(what, "late", { ours: what === "move" }), until, link: "#" }));
 }
-for (const why of ["refused", "funds", "locked", "slow", "busy", "unapproved", "account", "switched", "network", "other"]) screens[`money-${why}-move`] = panel(show.trouble({ job: job("move", "failed", { why, text: "Internal JSON-RPC error: the server is busy, please try again later" }), until: left, network: "Base Sepolia" }));
+for (const why of ["refused", "funds", "locked", "slow", "busy", "unapproved", "account", "switched", "reconnected", "network", "other"]) screens[`money-${why}-move`] = panel(show.trouble({ job: job("move", "failed", { why, text: "Internal JSON-RPC error: the server is busy, please try again later" }), until: left, network: "Base Sepolia" }));
 for (const why of ["refused", "faster", "withdrawn", "closed", "taken", "early", "storage", "backup", "refused-by-chain", "other"]) screens[`money-${why}`] = panel(show.trouble({ job: job("claim", "failed", { why, hash: "0x1", text: "Internal JSON-RPC error: the server is busy, please try again later" }), network: "Base Sepolia" }));
 Object.assign(screens, { "wallet-none": dialog("none"), "wallet-choose": dialog("choose"), "wallet-change": dialog("choose", { now: 1, names: ["Binance Wallet", "MetaMask", "Rabby Wallet", "Coinbase Wallet", "Trust Wallet", "A wallet with a very long name indeed"] }), "wallet-open": dialog("open"), "wallet-open-slow": dialog("open", { slow: true }),
-  "wallet-network": dialog("network"), "wallet-network-slow": dialog("network", { slow: true }) });
+  "wallet-open-again": dialog("open", { again: true }), "wallet-network": dialog("network"), "wallet-network-slow": dialog("network", { slow: true }) });
 for (const why of ["refused", "slow", "busy", "locked", "unapproved", "network", "other"]) screens[`wallet-trouble-${why}`] = dialog("trouble", { why, text: "Internal JSON-RPC error" });
 for (const is of show.GAME_STATES) {
   const more = { reveal: { theirs: "scissors" }, slept: { theirs: "paper" }, win: { theirs: "scissors", credit: E("0.0021") }, lose: { theirs: "paper", mineBack: E("0.0001"), credit: E("0.0001") }, draw: { theirs: "rock", mineBack: E("0.0011"), credit: E("0.0011") },

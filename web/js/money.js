@@ -1,6 +1,7 @@
 // Test money: challenges on the chain, seen from one player. Knows nothing about the screen.
 // The chain is the only truth. What is saved here is the hidden move, and which transactions are on their way.
 import { Chain, DAY, GAS, HOURS4, MISSED, STATE, hashText, hex } from "./chain.js";
+import { ask } from "./diagnostics.js";
 import { answer, because } from "./wallet.js";
 
 export const MOVE_IDS = { rock: 1, paper: 2, scissors: 3 };
@@ -332,7 +333,7 @@ export class Money {
       if (Number(await answer(provider, "eth_chainId", null, patience.quick)) !== this.chain.chainId) throw because("network");
       if (!current()) return undefined;
       const { gas, ...rest } = request;
-      const asked = provider.request({ method: "eth_sendTransaction", params: [{ from: this.me, value: "0x0", ...rest, gas: hex(gas), chainId: hex(this.chain.chainId) }] }).then(sent);
+      const asked = ask(provider, "eth_sendTransaction", [{ from: this.me, value: "0x0", ...rest, gas: hex(gas), chainId: hex(this.chain.chainId) }]).then(sent);
       asked.catch(() => {});
       let timer;
       const late = new Promise((_, no) => { timer = setTimeout(() => no(because("slow")), patience.window * 1000); });
@@ -453,7 +454,8 @@ export class Money {
   }
 
   /** Never before the taker's move is on the chain: whoever sees the secret earlier can choose the winning move.
-   *  All our servers and the wallet must show the move. The wallet often uses one of the same servers, so it is not enough to ask one of ours. */
+   *  All our servers and the wallet must show the move. The wallet often uses one of the same servers, so it is not enough to ask one of ours.
+   *  MetaMask answers "latest" from a block up to 20 seconds old, but a block asked by its number at once. So the number of our oldest server comes first. */
   async reveal(game) {
     const mine = this.hidden(game);
     const key = `reveal:${game.id}`;
@@ -462,8 +464,11 @@ export class Money {
     try {
       const own = await this.chain.askAll(this.chain.page(game.id + 1, 1));
       const { to, data } = this.chain.view(this.chain.board, "page(uint256,uint256)", game.id + 1, 1)[1];
-      const other = await answer(this.provider, "eth_call", [{ to, data }, "latest"], 15);
-      if (!own.length || ![...own, other].every((x) => typeof x === "string" && Chain.games(x)[0]?.move > 0)) return failed("early");
+      const moved = (x) => typeof x === "string" && Chain.games(x)[0]?.move > 0;
+      if (!own.length || !own.every((x) => moved(x.answer))) return failed("early");
+      const wallet = (block) => answer(this.provider, "eth_call", [{ to, data }, block], 15);
+      const oldest = own.map((x) => x.block).sort((a, b) => Number(a) - Number(b))[0];
+      if (!moved(await wallet(oldest).catch(() => null)) && !moved(await wallet("latest"))) return failed("early");
     } catch (e) { return failed(reason(e) === "other" ? "early" : reason(e)); }
     return this.send(key, this.chain.reveal(game.id, MOVE_IDS[mine.move], mine.secret), { move: mine.move });
   }

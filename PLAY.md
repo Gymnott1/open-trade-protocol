@@ -150,7 +150,7 @@ The site runs on your computer. The contracts are on Base Sepolia, so **everythi
 |---|---|---|---|
 | 1 | **Test money**, then **Post a move** | **Test money** | "Test network" stays at the top |
 | 2 | Choose paper and stake **0.0001**, then **Post paper** | | |
-| 3 | With more than one wallet installed, "Which wallet?" opens: choose **MetaMask**. Connect. If it asks to add or change to Base Sepolia, say yes | | The site refuses every other network. Under "My challenges": MetaMask and your address |
+| 3 | With more than one wallet installed, "Which wallet?" opens: choose **MetaMask**. Connect. If it asks to add or change to Base Sepolia, say yes. If Base Sepolia was new there, MetaMask asks for the account once more: choose the same one | | The site refuses every other network. Under "My challenges": MetaMask and your address |
 | 4 | **Back up with my wallet**, sign. Then **Sign again**, sign the same text once more. Or **Use a code instead**: **Save as file**, **I saved it** | | Signing is free. The text starts with "Open Trade Protocol, test network". Then "Backed up. Nothing has been paid yet" |
 | 5 | **Post paper for 0.0001**. MetaMask shows 0.00011 test ETH. Confirm | | "Posted". The challenge appears for the taker within half a minute |
 | 6 | | **Take**, read the two steps, **Claim for 0.0001**, connect. **Claim for 0.0001** again, confirm | MetaMask shows 0.0001 |
@@ -174,5 +174,9 @@ Then look at **Stats** and **Leaderboard**: one more finished game, and both wal
 3. The result shows your vote. Reload: the same wallet cannot vote again.
 
 One wallet has one vote and it can't be changed. The **Free** vote goes to public relays, and nobody can take it back.
+
+**If a wallet screen shows an error,** stay on it and press **Copy diagnostics**. The text holds the wallets found, your public address, the network, and the last wallet calls with their error codes. No keys, signatures, moves or codes. Paste it where you want help.
+
+**"Your wallet refused this account":** press **Connect again** and choose the account. MetaMask allows accounts per network, and this gives it the test network too. Nothing was paid.
 
 **If something looks wrong,** write down the step, the words on the page and what MetaMask says. If the taker's countdown is running, send a move first: without one, the stake is lost.

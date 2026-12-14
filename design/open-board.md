@@ -186,6 +186,10 @@ It reads the chain through its own connection, not the wallet's, and counts ever
 - Each question to a wallet has a time limit of two minutes, a way to cancel, and a sentence that says what to do. A locked MetaMask doesn't answer at all, so after ten seconds the page says where to click.
 - Each wallet window follows a press on the page. Wallets may not open one otherwise.
 - Nothing can be paid before the backup is done: two equal signatures, or a code that was copied or saved as a file. The code needs no signature. The check is in the paying function itself, not only in the buttons.
+- MetaMask allows accounts per network. A network that is added after connecting gets none, while `eth_accounts` still names the account, and every signature and payment fails with code 4100. So the page reads `wallet_getPermissions` first. If the network was not covered, the player chooses the account once more: one extra window, once, free.
+- MetaMask answers "latest" from a block up to 20 seconds old, so the reveal was refused right after the taker's move. The page now asks the wallet for the block by its number, and "latest" only if that fails. Every server and the wallet must still show the move.
+- "Connect again" takes the old permission back (`wallet_revokePermissions`) and the wallet asks for the account afresh.
+- "Copy diagnostics" is kept in memory only and leaves the page only when the player presses it. It shows public addresses, so it links the player to them. Whoever gets it can't play, sign or pay with it.
 - If the player approves a payment after the page stopped waiting, it still counts, once. The contract refuses the same hidden move twice.
 
 ### What can be faked, and for how much

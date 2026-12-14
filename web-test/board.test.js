@@ -129,6 +129,8 @@ describe("Test money in two browsers", () => {
     await a.click("[data-act=send-move]");
     await press(a, "no");
     await shows(a, "You said no");
+    await a.click("[data-act=diagnostics]");
+    await a.until(`document.querySelector("[data-act=diagnostics]").textContent === "Copied"`);
     await a.click("[data-act=drop-job]");
     await a.click("[data-move=rock]");
     await a.click("[data-act=send-move]");
