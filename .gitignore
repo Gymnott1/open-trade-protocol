@@ -10,3 +10,4 @@ coverage/
 .player2/
 deployments/31337.json
 design/step*/
+examples/.build/

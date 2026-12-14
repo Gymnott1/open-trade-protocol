@@ -11,6 +11,7 @@
     "deploy": "node scripts/deploy.js",
     "play": "node scripts/play.js",
     "docs": "node scripts/sync-docs.js",
+    "export": "hardhat compile --quiet && node scripts/export.js",
     "wallet": "node scripts/wallet.js",
     "deploy:testnet": "hardhat compile --build-profile production && node scripts/deploy.js --testnet",
     "verify:testnet": "node scripts/verify.js",
@@ -18,7 +19,10 @@
     "board:testnet": "node scripts/testnet-board.js",
     "web": "node scripts/serve-web.js",
     "local": "hardhat compile --quiet && node scripts/local.js",
-    "test:web": "node --test --test-concurrency=1 \"web-test/*.test.js\""
+    "test:web": "node --test --test-concurrency=1 \"web-test/*.test.js\"",
+    "test:examples": "hardhat --config examples/hardhat.config.js test examples/job-escrow/JobEscrow.test.js && hardhat compile --quiet && node --test examples/integrate/open-rps.test.js",
+    "example:list": "node examples/integrate/list.js",
+    "example:play": "hardhat compile --quiet && node examples/integrate/play.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox-mocha-ethers": "^4.0.0",

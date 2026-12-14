@@ -1,0 +1,145 @@
+{
+  "protocol": "Open Trade Protocol",
+  "warning": "Test network only. Not audited. Never use real money.",
+  "networks": {
+    "84532": {
+      "name": "Base Sepolia",
+      "testnet": true,
+      "nativeCurrency": {
+        "name": "Test ETH",
+        "symbol": "ETH",
+        "decimals": 18
+      },
+      "rpcUrls": [
+        "https://sepolia.base.org",
+        "https://base-sepolia-rpc.publicnode.com"
+      ],
+      "explorer": "https://base-sepolia.blockscout.com",
+      "current": "testnet-v2",
+      "versions": [
+        {
+          "version": "testnet-v2",
+          "status": "current",
+          "gitTag": "testnet-v2",
+          "deployedAt": "2026-12-14T13:26:04.830Z",
+          "audited": false,
+          "contracts": {
+            "TradeCore": {
+              "address": "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4",
+              "deployedInBlock": 71664406,
+              "transaction": "0xd1609324c1ff8a502d0d8117b78f41c62dd924dbb9350b73bdce2bf833285195",
+              "constructorArgs": [],
+              "abi": "abi/TradeCore.json"
+            },
+            "RockPaperScissors": {
+              "address": "0x72c216E0ffE3e1132945790b58fD3A34a72F35e6",
+              "deployedInBlock": 71664418,
+              "transaction": "0xe1afe27fa35c0c6d53911b19fa7fd7555d11a5a40ad39062e7054424d7af9eaf",
+              "constructorArgs": [
+                "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4"
+              ],
+              "abi": "abi/RockPaperScissors.json"
+            },
+            "Jury": {
+              "address": "0x5351839280dc36A2cA3126d5930006CC4012ea3c",
+              "deployedInBlock": 71664434,
+              "transaction": "0xc4744190e4e0aa46734bd79bb050c279b4701538ffa40c44a19fc9783836b7dd",
+              "constructorArgs": [
+                "1000000000000000",
+                "3000000000000000",
+                "3600",
+                "86400"
+              ],
+              "abi": "abi/Jury.json"
+            },
+            "Delivery": {
+              "address": "0x3191369ef2607efcccb88a8Ce68fc32bb880C16e",
+              "deployedInBlock": 71664447,
+              "transaction": "0x8bcc1cd9abac5cb60dd681bcd03a17171813709fa0d78af73103b11debe8f867",
+              "constructorArgs": [
+                "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4",
+                "0x5351839280dc36A2cA3126d5930006CC4012ea3c",
+                "3600"
+              ],
+              "abi": "abi/Delivery.json"
+            },
+            "OpenRps": {
+              "address": "0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219",
+              "deployedInBlock": 71664464,
+              "transaction": "0x22697a991fc52e21c4a9ba989a2edbc71f46df4f61f206da6521d26a988e3e5c",
+              "constructorArgs": [
+                "0x0eebAeeCB1D4C850aF3270fcAbF4329bD9a066B4"
+              ],
+              "abi": "abi/OpenRps.json"
+            },
+            "Poll": {
+              "address": "0xeDdb0ad308d32A1d66faaA94599184be7e0C82A9",
+              "deployedInBlock": 71664478,
+              "transaction": "0x817d972c96ec8012bc27f4f4b66b55b5aed0c1976bb95405070bbb23952dccf7",
+              "constructorArgs": [],
+              "abi": "abi/Poll.json"
+            }
+          },
+          "settings": {
+            "jurorStake": "0.001",
+            "disputeDeposit": "0.003",
+            "juryWindow": 3600,
+            "answerWindow": 86400,
+            "riderWait": 3600
+          }
+        },
+        {
+          "version": "testnet-v1",
+          "status": "superseded",
+          "gitTag": "testnet-v1",
+          "deployedAt": "2026-12-13T20:04:17.136Z",
+          "audited": false,
+          "contracts": {
+            "TradeCore": {
+              "address": "0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10",
+              "deployedInBlock": 71351912,
+              "transaction": "0x1749ac5a93dc3d5f6c1b7259f0adfc55dc31250dad234935549740916bb79929",
+              "constructorArgs": []
+            },
+            "RockPaperScissors": {
+              "address": "0x56B909901e9F3a8593E1a89A49814A97De96b705",
+              "deployedInBlock": 71351921,
+              "transaction": "0xddf3eb50eea893623c15006b720bc377e558df2b3f58905f517825bf4e9a9462",
+              "constructorArgs": [
+                "0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10"
+              ]
+            },
+            "Jury": {
+              "address": "0xE363b574002AD9f9EeD9f925F14Ef27040842495",
+              "deployedInBlock": 71351931,
+              "transaction": "0x7e2488e556d2f64e77e705f75ea663a609efa0a0658b875f2746c50bc2aa907f",
+              "constructorArgs": [
+                "1000000000000000",
+                "3000000000000000",
+                "3600",
+                "86400"
+              ]
+            },
+            "Delivery": {
+              "address": "0xf681b91eD5B26180Bdc1b8056Ac47865F6439069",
+              "deployedInBlock": 71351940,
+              "transaction": "0xdfda3af337a1016a5b4a0e9c17cf13c89b87d4a70c29ec79f0f664c5a89816e0",
+              "constructorArgs": [
+                "0x0acDeBA486Df7aEF6fFb72eC11c9542d3359Dc10",
+                "0xE363b574002AD9f9EeD9f925F14Ef27040842495",
+                "3600"
+              ]
+            }
+          },
+          "settings": {
+            "jurorStake": "0.001",
+            "disputeDeposit": "0.003",
+            "juryWindow": 3600,
+            "answerWindow": 86400,
+            "riderWait": 3600
+          }
+        }
+      ]
+    }
+  }
+}
