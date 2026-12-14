@@ -21,7 +21,7 @@ export const disc = (move, kind = "", name = "") => `<figure class="disc ${kind}
   <div>${move ? HANDS[move] : '<span class="unknown">?</span>'}</div>${name ? `<figcaption>${name}</figcaption>` : ""}</figure>`;
 export const duel = (a, b) => `<div class="duel">${a}<b aria-hidden="true">VS</b>${b}</div>`;
 
-const TABS = { play: "Play", stats: "Stats", leaders: "Leaders", vote: "Vote" };
+const TABS = { play: "Play", stats: "Stats", leaders: "Leaderboard", vote: "Vote" };
 export const tabs = (now, alert = false) => Object.entries(TABS).map(([id, name]) =>
   `<button type="button" data-act="tab" data-tab="${id}"${id === now ? ' aria-current="page"' : ""}>${name}${
     id === "play" && alert ? '<b class="dot"><span class="hidden">your move</span></b>' : ""}</button>`).join("");
@@ -48,9 +48,9 @@ const radar = (inside) => `<div class="radar" aria-hidden="true"><i></i><i></i><
 const trio = `<div class="trio" aria-hidden="true">${HANDS.rock}${HANDS.scissors}${HANDS.paper}</div>`;
 
 const FREE = {
-  home: ({ online }) => `${trio}${words("Beat a stranger", "Free. No wallet, no sign-up.")}
-    <p class="small">${online > 1 ? `${online} here now, approximate` : "You may be the only one here right now"}</p>
-    ${actions(button("find", "Find an opponent", "strong"), button("invite", "Invite a friend"))}`,
+  home: ({ online, live }) => `${trio}${words("Beat a stranger", "Free. No wallet, no sign-up.")}
+    ${live ? "" : `<p class="small">${online > 1 ? `${online} here now, approximate` : "You may be the only one here right now"}</p>`}
+    ${actions(button("find", "Find an opponent", "strong"), button("invite", "Invite a friend"))}${live ?? ""}`,
 
   seek: ({ looking, long }) => `${radar(HANDS.scissors)}
     ${words("Looking for someone", long ? "Nobody free yet. Invite a friend?" : looking > 1 ? `${looking} looking now, approximate` : "Waiting for another player")}
@@ -105,7 +105,7 @@ export const free = (s) => `<section class="stage is-${s.phase}">${FREE[s.phase]
 export const FREE_PHASES = Object.keys(FREE);
 
 /** Beside the game on wide screens, below it on tall ones. */
-export const visit = ({ tally, history }) => `<h2>This visit</h2>
+export const visit = ({ tally, history }) => `<div class="head"><h2>This visit</h2></div>
   <dl class="tally"><div><dt>Won</dt><dd>${tally.win}</dd></div><div><dt>Lost</dt><dd>${tally.lose}</dd></div><div><dt>Drawn</dt><dd>${tally.draw}</dd></div></dl>
   ${history.length ? `<ol class="rounds">${history.slice(0, 6).map((h) => `<li class="${h.result}">
       ${HANDS[h.mine]}<span>${{ win: "beat", lose: "lost to", draw: "drew with" }[h.result]}</span>${HANDS[h.theirs]}</li>`).join("")}</ol>`

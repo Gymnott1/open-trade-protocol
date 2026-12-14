@@ -44,7 +44,7 @@ const store = deployment && (() => {
 })();
 const later1 = () => queueMicrotask(refresh);
 const money = deployment && new Money({ chain: new Chain(deployment), store, changed: later1 });
-const pages = money && new MoneyView({ money, wallets: new Wallets(), deployment, changed: later1, say: (text) => { $("say").textContent = text; },
+const pages = money && new MoneyView({ money, wallets: new Wallets(), deployment, changed: later1, say: (text) => { $("say").textContent = text; }, copy: toClipboard, save: saveFile,
   goto: () => Object.assign(view, { tab: "play", mode: "money" }) });
 const ballots = { key: money && voteKey(store), free: null, at: 0, busy: false };
 
@@ -101,6 +101,7 @@ function freeState() {
     phase: game.phase, until: game.until, why: game.why, round: g?.round, friend: g?.friend, gone: g?.gone,
     mine: round?.mine?.move, theirs: round?.theirs?.move, iWant: g && g.next > g.round, theyWant: g && g.theirNext > g.round,
     online, looking, long: game.phase === "seek" && now() - game.seekAt > 15,
+    live: money && game.phase === "home" ? show.live({ s: money.loaded ? money.stats() : null, online, problem: money.problem }) : undefined,
     link: game.phase === "invite" ? inviteLink() : "", canShare: !!navigator.share, copied: view.copied,
   };
 }
@@ -144,23 +145,35 @@ function layout(state) {
   if (!money) return { modes: top, stage: later(...LATER[here() ? "money" : view.tab]), which: here() ? "money" : view.tab };
   const fit = show.rows(innerWidth, innerHeight, !!bar, money.credit > 0n);
   if (here()) {
-    const panel = pages.panel(), mine = pages.at === "mine";
+    const panel = pages.panel(), mine = pages.at === "mine", stage = { modes: top, name: "money" };
     if (!wide.matches) {
       const own = panel && bar && pages.at === "game" && pages.id === bar.id; // the thing itself is on the screen
-      if (panel) return { modes: own || !bar ? top : alert, stage: panel.html, which: panel.key, name: "money" };
-      return mine ? { modes: top, stage: show.stage("board", pages.mine(fit, true)), which: "mine", name: "money" } : { modes: top, stage: pages.board(fit, alert), which: "board", name: "money" };
+      if (panel) return { ...stage, modes: own || !bar ? top : alert, stage: panel.html, which: panel.key };
+      if (mine) return { ...stage, stage: show.stage("board", `${show.head("board", undefined, 1)}${pages.mine(fit)}`), which: "mine" };
+      return { ...stage, modes: alert || top, stage: pages.board(fit), which: "board" };
     }
-    const back = button("mine", `${ICONS.back}My challenges`, "quiet");
-    return { modes: panel && bar && pages.id !== bar.id ? alert : top, stage: pages.board(show.rows(innerWidth, innerHeight), ""), which: "board", name: "money",
-      side: panel ? `${back}${panel.html}` : pages.mine(fit, false), sideWhich: panel?.key ?? "mine" };
+    return { ...stage, modes: panel && bar && pages.id !== bar.id ? alert : top, stage: pages.board(fit), which: "board",
+      side: `${show.head(panel ? "mine" : null)}${panel ? panel.html : `<div class="own">${pages.mine(fit)}</div>`}`, sideWhich: panel?.key ?? "mine" };
   }
-  if (view.tab === "stats") return { modes: alert, stage: show.stats({ s: money.stats(), online: game.counts().online || null, complete: money.complete, loaded: money.loaded, problem: money.problem }), which: "stats" };
+  if (view.tab === "stats") {
+    if (now() - ballots.at > 60) queueMicrotask(countFree);
+    readPoll();
+    return { modes: alert, which: `stats ${view.statsGroup}`, stage: show.stats({ s: money.stats(), online: game.counts().online || null, complete: money.complete, loaded: money.loaded, problem: money.problem, all: fit.allStats, group: view.statsGroup,
+      votes: { wallet: money.poll && money.poll.yes + money.poll.no, free: ballots.free?.reached ? ballots.free.yes + ballots.free.no : null, freeMore: ballots.free?.full } }) };
+  }
   if (view.tab === "leaders") {
-    const all = money.leaders(), count = Math.max(1, Math.ceil(all.length / fit.leaders));
-    view.leadPage = Math.min(view.leadPage, count);
-    return { modes: alert, stage: show.leaders({ list: all.slice((view.leadPage - 1) * fit.leaders, view.leadPage * fit.leaders), me: all.find((p) => p.who === money.me), page: view.leadPage, pages: count, total: all.length, loaded: money.loaded, complete: money.complete }), which: "leaders" };
+    const now1 = show.ranking(money.leaders(), money.me, view.leadPage, fit.leaders);
+    view.leadPage = now1.page;
+    return { modes: alert, stage: show.leaders({ ...now1, connected: !!money.me, loaded: money.loaded, complete: money.complete }), which: "leaders" };
   }
   return { modes: alert, ...voting() };
+}
+
+/** Wallet votes are read when a screen shows them, at most once in 30 seconds. */
+function readPoll() {
+  if (view.reading || (money.poll && now() - (view.readAt ?? 0) < 30)) return;
+  view.reading = true;
+  money.readPoll().then(() => { view.readAt = now(); }, () => {}).finally(() => setTimeout(() => { view.reading = false; }, 3000));
 }
 
 function voting() {
@@ -169,7 +182,7 @@ function voting() {
   const votedFree = ballots.key.likes !== null, votedWallet = money.voted === true;
   if ((votedFree || votedWallet) && !view.voteMore) {
     if (now() - ballots.at > 60) queueMicrotask(countFree);
-    if (!money.poll && !view.reading) { view.reading = true; money.readPoll().catch(() => {}).finally(() => setTimeout(() => { view.reading = false; }, 3000)); }
+    readPoll();
     return { stage: show.results({ free: ballots.free, wallet: money.poll, votedFree, votedWallet }), which: "results" };
   }
   return { stage: show.vote({ kind: view.voteKind, sending: ballots.busy && view.sending }), which: `vote ${view.voteKind}` };
@@ -201,10 +214,20 @@ function refresh() {
     tell($("side"));
     if (view.clicked) $("side").querySelector("h1")?.focus({ preventScroll: true });
   }
+  ask(pages?.dialog());
   view.clicked = false;
   view.title = urgent && urgent.is !== "claiming" ? urgent : null;
   document.title = TITLES[game.phase] ? `${TITLES[game.phase]} · Open Trade Protocol` : "Open Trade Protocol";
   clocks();
+}
+
+/** The window about the wallet, in the middle of the page. */
+function ask(window) {
+  const box = $("ask");
+  if (!window) { if (box.open) { box.close(); delete shown.ask; } return; }
+  const fresh = put("ask", window.html, window.key);
+  if (!box.open) box.showModal();
+  if (fresh) { box.querySelector("h2")?.focus({ preventScroll: true }); $("say").textContent = [...box.querySelectorAll("h2, h2 + p")].map((e) => e.textContent).join(". "); }
 }
 
 function clocks() {
@@ -232,9 +255,18 @@ function tick() {
 }
 
 // ---- what the player does ----
-async function copy() {
+async function toClipboard() {
   const input = document.querySelector("#side .link") ?? document.querySelector(".link");
-  try { await navigator.clipboard.writeText(input.value); } catch { input.select(); if (!document.execCommand("copy")) return; }
+  try { await navigator.clipboard.writeText(input.value); return true; } catch { input.select(); return document.execCommand("copy"); }
+}
+function saveFile(name, text) {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  return true;
+}
+async function copy() {
+  if (!(await toClipboard())) return;
   view.copied = true;
   if (pages) pages.copied = true;
   $("say").textContent = "Copied";
@@ -267,11 +299,7 @@ const VOTE_ACTS = {
 };
 async function castVote(likes) {
   if (ballots.busy) return;
-  if (view.voteKind === "wallet") {
-    view.voteMore = false;
-    if (!money.provider) Object.assign(view, { tab: "play", mode: "money" }); // the wallet screens live there
-    return pages.withWallet(() => { view.tab = "vote"; return money.vote(likes); });
-  }
+  if (view.voteKind === "wallet") return pages.withWallet(() => { view.voteMore = false; return money.vote(likes); });
   Object.assign(view, { sending: true });
   const vote = makeVote(ballots.key.secret, likes, now());
   await countFree(vote);
@@ -291,7 +319,9 @@ document.addEventListener("click", (e) => {
   Object.assign(view, { acted: true, clicked: true });
   const { act } = target.dataset;
   const inMoney = money && here() && view.mode === "money";
-  if (act === "page" && target.dataset.what === "leaders") view.leadPage = Number(target.dataset.value);
+  if (act === "stats-group") view.statsGroup = target.dataset.value;
+  else if (money && WALLET_ACTS.includes(act)) moneyActs[act](target.dataset);
+  else if (act === "page" && target.dataset.what === "leaders") view.leadPage = Number(target.dataset.value);
   else if (inMoney && moneyActs[act]) moneyActs[act](target.dataset);
   else if (money && act === "alert") moneyActs.alert();
   else if (money && view.tab === "vote" && VOTE_ACTS[act]) VOTE_ACTS[act](target.dataset);
@@ -300,6 +330,8 @@ document.addEventListener("click", (e) => {
   refresh();
 });
 const moneyActs = pages?.acts();
+const WALLET_ACTS = ["wallet", "close-ask", "ask-again", "change-wallet"]; // the same on every tab
+$("ask").addEventListener("cancel", (e) => { e.preventDefault(); moneyActs["close-ask"](); refresh(); });
 const voteJob = { again: () => pages.withWallet(() => money.again("vote")), "drop-job": () => money.forget("vote"), switch: () => { pages.key = "vote"; pages.at = "job"; return moneyActs.switch(); }, connect: () => pages.withWallet(() => money.again("vote")) };
 wide.addEventListener("change", () => refresh());
 addEventListener("resize", () => refresh());
