@@ -16,3 +16,17 @@ A trade protocol that nobody owns: expensive to cheat, cheap for honest users, h
 
 - `testnet-v2` is the code deployed on Base Sepolia (`deployments/84532.json`). The website plays on it through `web/js/deployment.js`. `testnet-v1` is older (`deployments/84532-testnet-v1.json`).
 - `MVP.md` contains a copy of the contracts. Run `npm run docs` after changing one; a test checks it.
+
+## Working speed
+
+These override any earlier rule or instruction that conflicts.
+
+1. Before starting, say what you'll change and roughly how long it'll take. If it'll take much longer, stop and tell me why.
+2. Do only what I asked. Don't redo, recheck or restyle anything else. If you notice another problem, list it in one line and leave it.
+3. Test only what the change touches:
+   - Website text or style: build, plus screenshots of changed screens at one phone and one desktop size.
+   - Website logic: the tests for that part.
+   - Contracts, or anything touching money, wallets or hidden moves: the related tests, with a failing test first.
+4. Full suites, random runs, planted bugs, all screen sizes and static analysis run only when I say "release check", or before a deploy or publish.
+5. Don't recompile or rerun what hasn't changed.
+6. Report in under 10 lines: what changed, what you ran, what you didn't check, anything I must do.
