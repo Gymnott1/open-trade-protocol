@@ -161,6 +161,11 @@ The site runs on your computer. The contracts are on Base Sepolia, so **everythi
 
 Then look at **Stats** and **Leaderboard**: one more finished game, and both wallets in the list.
 
+**The list and your own stake**
+
+- Press an order (**Newest**, **Time left**, **Stake**, **Games**) to sort, and press it again to turn it around. The button beside them opens the filter. The line under the list says whether all challenges are loaded.
+- **Other**, beside the stakes, takes any amount from 0.0001. The page says what you pay, what to keep for fees, and what you have.
+
 **Another wallet or account**
 
 - **Change**, beside your address under "My challenges", lets you choose another wallet.

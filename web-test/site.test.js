@@ -56,7 +56,7 @@ describe("The website", () => {
     const color = (n) => new RegExp(`--${n}: (#[0-9a-f]{6})`).exec(css)[1];
     const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
       .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-    const pairs = [...["text", "muted", "accent", "lose"].flatMap((t) => ["ground", "surface", "glow", "line"].map((b) => [t, b])), ["on-accent", "accent"], ["ground", "text"], ...["gold", "silver", "bronze"].map((m) => ["on-accent", m])];
+    const pairs = [...["text", "muted", "accent", "lose", "win"].flatMap((t) => ["ground", "surface", "glow", "line"].map((b) => [t, b])), ["on-accent", "accent"], ["ground", "text"], ...["gold", "silver", "bronze"].map((m) => ["on-accent", m])];
     for (const [a, b] of pairs) {
       const [x, y] = [light(color(a)), light(color(b))].sort((p, q) => q - p);
       const contrast = (x + 0.05) / (y + 0.05);
@@ -92,17 +92,17 @@ describe("The website", () => {
     assert.deepEqual([ranking([], null, 1, 7).pages, ranking(all.slice(0, 5), all[2].who, 1, 7).me.rank], [1, 3]);
   });
 
-  it("no screen scrolls or is cut off, at any of 15 sizes from 360x640", async () => {
+  it("no screen scrolls or is cut off, at any of 17 sizes from 360x640", async () => {
     const { screens, checked, problems } = await shots({ log: () => {} });
     assert.deepEqual(problems, []);
-    assert.ok(screens >= 163 && checked >= 2445, `${screens} ${checked}`);
+    assert.ok(screens >= 172 && checked >= 2924, `${screens} ${checked}`);
   });
 
   it("text of twice the size, or a smaller window, scrolls down but never sideways", async () => {
     const site = await serve({ extra: { "/gallery/": path.join(import.meta.dirname, "gallery") } });
     const p = await chrome();
     try {
-      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat", "money-board-alert", "money-post", "money-move", "money-late-move", "money-mine", "vote-alert", "stats", "leaders", "wallet-change"]) {
+      for (const name of ["free-home", "free-pick", "free-win", "free-invite", "free-cheat", "money-board-alert", "money-post", "money-move", "money-late-move", "money-mine", "money-filter", "money-post-other-poor", "money-ended", "money-take", "vote-alert", "stats", "leaders", "wallet-change"]) {
         for (const [w, h, text] of [[360, 640, 200], [320, 480, 100], [640, 360, 100]]) {
           await p.size(w, h);
           await p.go(`${site.url}gallery/?s=${name}`);

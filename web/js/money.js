@@ -1,6 +1,6 @@
 // Test money: challenges on the chain, seen from one player. Knows nothing about the screen.
 // The chain is the only truth. What is saved here is the hidden move, and which transactions are on their way.
-import { Chain, DAY, GAS, HOURS4, MISSED, STATE, hashText, hex } from "./chain.js";
+import { Chain, DAY, GAS, HOURS4, MIN_STAKE, MISSED, STATE, hashText, hex } from "./chain.js";
 import { ask } from "./diagnostics.js";
 import { answer, because } from "./wallet.js";
 
@@ -17,6 +17,23 @@ const FAST = 2, SLOW = 8;
 const random32 = () => hex32(crypto.getRandomValues(new Uint8Array(32)));
 const hex32 = (bytes) => `0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 const isKey = (x) => typeof x === "string" && /^0x[0-9a-f]{64}$/.test(x);
+
+/** An amount as a player types it, read digit by digit so that nothing is rounded. A comma counts as a point. */
+export function readAmount(text) {
+  const [, whole, part = ""] = /^(\d{0,9})(?:[.,](\d*))?$/.exec(String(text).trim()) ?? [null, ""];
+  if (!String(text).trim()) return { why: "empty" };
+  if (!whole && !part) return { why: "number" };
+  return part.length > 6 ? { why: "decimals" } : { wei: BigInt(whole || 0) * 10n ** 18n + BigInt(part.padEnd(18, "0")) };
+}
+export const readStake = (text) => { const a = readAmount(text); return a.wei < MIN_STAKE ? { why: "small" } : a; };
+
+/** Time left on an open challenge, in seconds. */
+const LEFT = { "under 1 h": (s) => s < 3600, "under 1 day": (s) => s < DAY, "over 1 day": (s) => s >= DAY };
+/** Is this the wallet that was typed? Also knows the short form 0x1234…abcd. */
+function isWallet(who, text) {
+  const [a, z = ""] = text.trim().toLowerCase().split(/…|\.{2,}/);
+  return who.startsWith(a.startsWith("0x") ? a : `0x${a}`) && who.endsWith(z);
+}
 
 /** What is going on in a game, seen by one player. `until` is the deadline that matters now. */
 export function status(g, me, now) {
@@ -50,7 +67,7 @@ const ORDER = ["move", "reveal", "pot", "unwanted", "claimed", "wait", "open", "
 export class Money {
   /** `store` keeps text for a name, also after the page is closed: { get(name), set(name, text) }. */
   constructor({ chain, store, changed = () => {}, pause = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-    Object.assign(this, { chain, store, changed, pause, me: null, provider: null, problem: null, loaded: false, complete: false });
+    Object.assign(this, { chain, store, changed, pause, most: MOST, me: null, provider: null, problem: null, loaded: false, complete: false });
     Object.assign(this, { games: new Map(), jobs: new Map(), balance: null, credit: 0n, price: 0n, poll: null, boardAt: 0, oldest: 0, running: false, asked: false });
     this.patience = { quick: 2, window: 120 }; // seconds to wait for a wallet: for a fact, and for a decision of the player
     this.saved = { moves: {}, keys: {}, jobs: [], me: null, wallet: null, known: [], ...this.kept() };
@@ -159,7 +176,7 @@ export class Money {
     if (this.reading) return;
     this.reading = true;
     try {
-      while (!this.complete && this.games.size < MOST) {
+      while (!this.complete && this.games.size < this.most) {
         const [answer] = await this.chain.ask([this.chain.page(this.oldest, PAGE)]);
         if (answer instanceof Error) throw answer;
         const list = Chain.games(answer);
@@ -211,13 +228,28 @@ export class Money {
       .map((g) => ({ ...g, ...status(g, account, now), own: g.poster === account, account }))).filter((g) => URGENT.includes(g.is)).sort((a, b) => a.until - b.until);
   }
 
-  /** The board: open ones, newest first. No more than three of each wallet, so one wallet cannot bury the others. */
-  open(stake = null) {
+  /** The board: open ones that fit the filter, in the order asked for. No more than three of each wallet, so one wallet cannot bury the others, unless the player asks for that wallet.
+   *  Covers only what is loaded, so it also says how much that is. `from`, `to`: the stake as typed. `left`: a key of LEFT. `turned`: the other way round. */
+  list({ from = "", to = "", left = "", poster = "", sort = "new", turned = false } = {}) {
     const now = this.chain.now();
-    const per = new Map();
-    return [...this.games.values()].filter((g) => g.state === STATE.POSTED && now <= g.takeBy).sort((a, b) => b.id - a.id)
-      .filter((g) => { const n = (per.get(g.poster) ?? 0) + 1; per.set(g.poster, n); return n <= PER_WALLET; })
-      .filter((g) => stake === null || g.stake === stake);
+    const [least, most] = [readAmount(from).wei, readAmount(to).wei];
+    const open = [...this.games.values()].filter((g) => g.state === STATE.POSTED && now <= g.takeBy);
+    const fits = open.filter((g) => (least === undefined || g.stake >= least) && (most === undefined || g.stake <= most) && (!left || LEFT[left](g.takeBy - now)) && (!poster.trim() || isWallet(g.poster, poster)));
+    const played = this.played();
+    const big = (a, b) => (a < b ? 1 : a > b ? -1 : 0);
+    const order = { new: () => 0, time: (a, b) => a.takeBy - b.takeBy, stake: (a, b) => big(a.stake, b.stake), games: (a, b) => (played.get(b.poster) ?? 0) - (played.get(a.poster) ?? 0) }[sort];
+    const per = new Map(), way = turned ? -1 : 1;
+    const list = fits.sort((a, b) => way * (order(a, b) || b.id - a.id))
+      .filter((g) => { const n = (per.get(g.poster) ?? 0) + 1; per.set(g.poster, n); return poster.trim() || n <= PER_WALLET; })
+      .map((g) => ({ ...g, games: played.get(g.poster) ?? 0 }));
+    return { list, open: open.length, fits: fits.length, known: this.games.size, covers: this.complete ? "all" : this.games.size >= this.most ? "newest" : "so far" };
+  }
+
+  /** Finished games of every wallet, as in the ranking. Playing against yourself counts too, so it proves little. */
+  played() {
+    const n = new Map();
+    for (const g of this.games.values()) if (g.state === STATE.CLOSED && g.taker && g.shown) for (const who of [g.poster, g.taker]) n.set(who, (n.get(who) ?? 0) + 1);
+    return n;
   }
 
   /** Everything here is counted from the challenges on the chain. Staked = paid out + held. Challenges taken back are left out of the money. */
@@ -420,10 +452,11 @@ export class Money {
     const [answer] = await this.chain.ask([this.chain.page(game.id + 1, 1)]).catch(() => []);
     if (typeof answer === "string") this.learn(Chain.games(answer));
     const now = this.games.get(game.id) ?? game;
-    if (now.state !== STATE.POSTED) {
+    const why = now.state !== STATE.POSTED ? (now.taker ? "faster" : "withdrawn") : this.chain.now() > now.takeBy ? "closed" : null;
+    if (why) {
       const key = `claim:${game.id}`;
       this.jobs.set(key, { key, what: "claim", id: game.id, from: this.me });
-      return this.fail(this.jobs.get(key), now.taker ? "faster" : "withdrawn");
+      return this.fail(this.jobs.get(key), why);
     }
     return this.send(`claim:${game.id}`, this.chain.take(game), { stake: String(game.stake) });
   }

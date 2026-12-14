@@ -86,6 +86,8 @@ export async function chrome({ size = [1000, 800], offline = false } = {}) {
         return result.value;
       },
       mouse: async (x, y) => { for (const type of ["mousePressed", "mouseReleased"]) await w.ask("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); },
+      /** Key by key into whatever has the focus. */
+      keys: async (text) => { for (const key of text) { await w.ask("Input.dispatchKeyEvent", { type: "keyDown", key, text: key }); await w.ask("Input.dispatchKeyEvent", { type: "keyUp", key }); await pause(20); } },
       picture: async () => Buffer.from((await w.ask("Page.captureScreenshot", { format: "png" })).data, "base64"),
       size: (width, height, scale = 1) => w.ask("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false }),
       tabs: async () => (await (await fetch(`${base}/json`)).json()).filter((t) => t.type === "page"), attach });
@@ -114,6 +116,7 @@ export async function firefox({ size = [1000, 800] } = {}) {
       if (type === "exception") throw new Error(exceptionDetails.text);
       return result.value === undefined ? undefined : JSON.parse(result.value);
     },
+    keys: (text) => w.ask("input.performActions", { context, actions: [{ type: "key", id: "keys", actions: [...text].flatMap((value) => [{ type: "keyDown", value }, { type: "keyUp", value }, { type: "pause", duration: 20 }]) }] }),
     mouse: (x, y) => w.ask("input.performActions", { context, actions: [{ type: "pointer", id: "mouse", actions: [
       { type: "pointerMove", x: Math.round(x), y: Math.round(y) }, { type: "pointerDown", button: 0 }, { type: "pointerUp", button: 0 }] }] }) });
 }

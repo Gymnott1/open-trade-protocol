@@ -6,7 +6,7 @@ import { serve } from "../scripts/serve-web.js";
 import { chrome } from "./browser.js";
 
 export const PICTURES = [[360, 640], [768, 1024], [1440, 900]];
-const SIZES = [...PICTURES, [390, 844], [412, 915], [600, 960], [699, 700], [700, 640], [844, 640], [999, 900], [1000, 640], [1024, 768], [1280, 720], [1920, 1080], [2560, 1440]];
+const SIZES = [...PICTURES, [390, 844], [412, 915], [600, 960], [699, 700], [700, 640], [844, 640], [999, 900], [1000, 640], [1024, 768], [1160, 700], [1240, 700], [1280, 720], [1920, 1080], [2560, 1440]];
 
 /* Runs inside the page. */
 const CHECK = `(() => {
@@ -22,6 +22,12 @@ const CHECK = `(() => {
     if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1) bad.push("outside: " + name(e));
     if (e.tagName !== "INPUT" && e.scrollWidth > e.clientWidth + 1 && e.clientWidth) bad.push("cut off: " + name(e));
     if (/BUTTON|^A$|INPUT/.test(e.tagName) && (r.height < 43.9 || r.width < 43.9)) bad.push("small target: " + name(e));
+  }
+  // A row of the list is one line, and its parts do not run into each other.
+  for (const e of document.querySelectorAll("#stage .card button")) {
+    const parts = [...e.children].map((c) => ({ c, r: c.getBoundingClientRect() }));
+    if (parts.some(({ c }) => c.scrollWidth > c.clientWidth + 1)) bad.push("runs over in a row: " + name(e));
+    if (e.getBoundingClientRect().height > 45) bad.push("a row of two lines: " + name(e));
   }
   const tabs = document.querySelector("nav").getBoundingClientRect();
   if (inside === document.body) for (const e of document.querySelectorAll("#stage button, #stage p, #side li, #side p")) {

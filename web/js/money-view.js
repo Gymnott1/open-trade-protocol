@@ -1,20 +1,20 @@
 // Which test-money screen is shown, and what its buttons do. The engine (money.js) knows the games, the screens only draw.
 import { STATE } from "./chain.js";
-import { MOVE_NAMES, reason, shares, URGENT } from "./money.js";
+import { MOVE_NAMES, readAmount, readStake, reason, shares, URGENT } from "./money.js";
 import * as show from "./money-screens.js";
 import { randomHex } from "./protocol.js";
 import { ask, listen, report } from "./diagnostics.js";
 import { answer, because, chooseAfresh, useNetwork } from "./wallet.js";
 
 const GAME_JOBS = ["claim", "move", "reveal", "finish", "cancel"];
-const wei = (text) => BigInt(Math.round(Number(text) * 1e6)) * 10n ** 12n;
+const NO_FILTER = { from: "", to: "", left: "", poster: "" };
 const randomMove = () => { let n; do { [n] = crypto.getRandomValues(new Uint8Array(1)); } while (n > 254); return MOVE_NAMES[1 + (n % 3)]; };
 
 export class MoneyView {
   /** goto() brings the test-money page to the front; say(text) is read out by screen readers. */
   constructor({ money, wallets, deployment, changed, goto, say, copy = async () => true, save = () => true }) {
     Object.assign(this, { money, wallets, deployment, changed, goto, say, copy, save });
-    Object.assign(this, { at: "board", id: null, filter: "", page: 1, minePage: 1, form: { move: null, stake: "0.001", window: 86400 }, chosen: {}, announced: new Set(), tried: new Set(), copied: false });
+    Object.assign(this, { at: "board", id: null, filter: { ...NO_FILTER }, sort: "new", turned: false, page: 1, minePage: 1, form: { move: null, stake: "0.001", other: false, window: 86400 }, chosen: {}, announced: new Set(), tried: new Set(), copied: false });
     /** wallet: the one in use. asking: the question in the middle of the page, about connecting. */
     Object.assign(this, { wallet: null, asking: null, turn: null });
   }
@@ -73,8 +73,9 @@ export class MoneyView {
       return job.step === "failed" ? at(`trouble ${job.key} ${job.why}`, show.trouble({ job, until, near, network: this.deployment.name, account: money.me, wallet: this.wallet?.name, reported: this.reported }))
         : at(`wait ${job.key} ${job.step}`, show.waiting({ job, until, near, link: this.link(job), slow: job.step === "wallet" && this.slow(job.since) }));
     };
-    if (this.at === "form") return { key: "form", html: show.form({ ...this.form, checking: this.checking }) };
-    const pay = { move: this.form.move, stake: this.form.stake };
+    if (this.at === "form") return { key: "form", html: this.drawForm() };
+    if (this.at === "filter") { const { list, ...counts } = this.found(); return { key: "filter", html: show.filter({ ...this.filter, wrong: this.wrongAmount(), shown: list.length, ...counts }) }; }
+    const pay = { move: this.form.move, stake: readStake(this.form.stake).wei ?? 0n };
     if (this.at === "backup") return at("backup", show.backup.ask());
     if (this.at === "signing") return at(`signing ${this.n}`, show.backup.signing({ n: this.n, slow: this.slow(this.since), wallet: this.wallet?.name }));
     if (this.at === "sign-again") return at("sign-again", show.backup.again());
@@ -89,7 +90,9 @@ export class MoneyView {
     }
     if (this.at === "take") {
       const game = money.games.get(this.id);
-      if (game?.state === STATE.POSTED) return at(`take ${this.id}`, show.take({ game, checking: this.checking }), "form");
+      const closed = game?.state === STATE.POSTED && money.chain.now() > game.takeBy;
+      if (closed) return at(`closed ${this.id}`, show.trouble({ job: { what: "claim", why: "closed" } }));
+      if (game?.state === STATE.POSTED) return at(`take ${this.id}`, show.take({ game, games: money.played().get(game.poster) ?? 0, until: this.local(game.takeBy), checking: this.checking }), "form");
       this.at = "game";
     }
     if (this.at !== "game" && this.at !== "enter-code") return null;
@@ -108,12 +111,23 @@ export class MoneyView {
 
   board(fit) {
     const { money } = this;
-    const all = money.open(this.filter ? wei(this.filter) : null);
-    const pages = Math.max(1, Math.ceil(all.length / fit.cards));
+    const { list, ...counts } = this.found();
+    const pages = Math.max(1, Math.ceil(list.length / fit.cards));
     this.page = Math.min(this.page, pages);
-    const now = money.chain.now();
-    const games = all.slice((this.page - 1) * fit.cards, this.page * fit.cards).map((g) => ({ ...g, own: g.poster === money.me, age: Math.max(0, now - (g.takeBy - (g.window === 14400 ? 14400 : 7 * 86400))) }));
-    return show.board({ games, stake: this.filter, page: this.page, pages, count: money.mine().filter((g) => [...URGENT, "pot", "unwanted"].includes(g.is)).length, loaded: money.loaded, problem: money.problem });
+    const games = list.slice((this.page - 1) * fit.cards, this.page * fit.cards).map((g) => ({ ...g, own: g.poster === money.me, until: this.local(g.takeBy) }));
+    return show.board({ games, ...counts, shown: list.length, filters: this.filters(), sort: this.sort, turned: this.turned, page: this.page, pages, count: money.mine().filter((g) => [...URGENT, "pot", "unwanted"].includes(g.is)).length, loaded: money.loaded, problem: money.problem });
+  }
+
+  found() { return this.money.list({ ...this.filter, sort: this.sort, turned: this.turned }); }
+  wrongAmount() { return ["from", "to"].some((k) => !["empty", undefined].includes(readAmount(this.filter[k]).why)); }
+  /** How many filters are on. An amount that can't be read filters nothing. */
+  filters() { const { from, to, left, poster } = this.filter; return Number([from, to].some((x) => readAmount(x).wei !== undefined)) + Number(!!left) + Number(!!poster.trim()); }
+
+  /** The form says right away what the stake costs and whether balance and fees allow it. Before the payment all of it is read from the chain once more. */
+  drawForm() {
+    const { money, form } = this, { wei, why } = readStake(form.stake);
+    const fees = money.fees("post", "reveal");
+    return show.form({ ...form, wei, why, fees, balance: money.me ? money.balance : null, checking: this.checking });
   }
 
   mine(fit) {
@@ -283,15 +297,15 @@ export class MoneyView {
 
   /** In this order: wallet, balance, backup, and only then, with a press of its own, the payment. */
   async post(pressed = true) {
-    const { money } = this, { move, stake, window } = this.form;
-    if (!move || this.checking) return undefined;
+    const { money } = this, { move, window } = this.form, { wei: stake } = readStake(this.form.stake);
+    if (!move || stake === undefined || this.checking) return undefined;
     if (!money.provider) return this.withWallet((samePress) => this.post(samePress), { asksNothing: true });
-    if (!(await this.check(wei(stake) * 11n / 10n, "post", ["post", "reveal"]))) return undefined;
+    if (!(await this.check(stake + stake / 10n, "post", ["post", "reveal"]))) return undefined;
     const { backup } = money;
     if (!backup?.safe) return backup?.kind === "code" ? this.open("code", { kept: false }) : this.open("backup");
     if (!pressed) return this.open("safe");
     this.open("job", { key: "post" });
-    return money.post(move, wei(stake), window).catch((e) => { const job = { key: "post", what: "post", from: money.me }; money.jobs.set("post", job); money.fail(job, reason(e), e.message); });
+    return money.post(move, stake, window).catch((e) => { const job = { key: "post", what: "post", from: money.me }; money.jobs.set("post", job); money.fail(job, reason(e), e.message); });
   }
 
   /** Copies what passed between this page and the wallet. If copying is not allowed, it is saved as a file. */
@@ -316,7 +330,13 @@ export class MoneyView {
     return {
       board: () => { const failed = this.at === "job" ? money.jobs.get(this.key) : this.jobOf(this.id); if (failed?.step === "failed") money.forget(failed.key); this.open("board"); },
       mine: () => this.open("mine"),
-      filter: ({ value }) => { this.filter = value; this.page = 1; },
+      filter: () => this.open("filter"),
+      "clear-filter": () => { this.filter = { ...NO_FILTER }; this.page = 1; },
+      sort: ({ value }) => { this.turned = this.sort === value && !this.turned; this.sort = value; this.page = 1; },
+      left: ({ value }) => { this.filter.left = value; this.page = 1; },
+      "only-poster": () => { this.filter = { ...NO_FILTER, poster: this.raw().poster }; this.page = 1; this.open("board"); },
+      /** Something typed into a field that the page reads at once. */
+      type: ({ field, value }) => { if (field === "stake") this.form.stake = value; else if (field in NO_FILTER) { this.filter[field] = value; this.page = 1; } },
       page: ({ what, value }) => { if (what === "board") this.page = Number(value); if (what === "mine") this.minePage = Number(value); },
       retry: () => money.readBoard(),
       open: ({ id }) => this.open("game", { id: Number(id) }),
@@ -324,7 +344,8 @@ export class MoneyView {
       post: () => this.open("form"),
       choose: ({ move }) => { if (this.at === "form") this.form.move = move; else this.chosen[this.id] = move; },
       random: () => { const move = randomMove(); if (this.at === "form") this.form.move = move; else this.chosen[this.id] = move; this.say(`Chosen: ${move}`); },
-      stake: ({ value }) => { this.form.stake = value; },
+      stake: ({ value }) => Object.assign(this.form, { stake: value, other: false }),
+      "other-stake": () => Object.assign(this.form, { stake: "", other: true }),
       window: ({ value }) => { this.form.window = Number(value); },
       "send-post": () => this.post(),
       "backup-wallet": () => this.sign(1),

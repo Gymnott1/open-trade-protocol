@@ -18,6 +18,7 @@ export const STATE = { NONE: 0, FUNDING: 1, ACTIVE: 2, CLOSED: 3, POSTED: 4 };
 export const HOURS4 = 4 * 3600;
 export const DAY = 24 * 3600;
 export const MISSED = 4;
+export const MIN_STAKE = 10n ** 14n; // 0.0001, the same as in the contract
 const NOBODY = `0x${"0".repeat(40)}`;
 
 export class Chain {

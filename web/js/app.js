@@ -108,6 +108,18 @@ function freeState() {
 
 // ---- drawing ----
 const shown = {};
+/** Changes `old` into `wanted` piece by piece and leaves the field alone that the player is typing in: replacing it would close a phone's keyboard. */
+function morph(old, wanted) {
+  if (old.nodeName !== wanted.nodeName) return old.replaceWith(wanted);
+  if (old.nodeType !== 1) { if (old.data !== wanted.data) old.data = wanted.data; return undefined; }
+  if (old === document.activeElement) return undefined;
+  for (const { name } of [...old.attributes]) if (!wanted.hasAttribute(name)) old.removeAttribute(name);
+  for (const { name, value } of wanted.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+  const [have, want] = [[...old.childNodes], [...wanted.childNodes]];
+  want.forEach((node, i) => (have[i] ? morph(have[i], node) : old.append(node)));
+  for (const node of have.slice(want.length)) node.remove();
+  return undefined;
+}
 /** Replaces a part of the page only if it really changed, and keeps the keyboard focus where it was. */
 function put(id, html, state = "") {
   if (shown[id]?.html === html) return false;
@@ -116,6 +128,12 @@ function put(id, html, state = "") {
   const name = (b) => ["act", "tab", "mode", "move", "what", "value", "id"].map((k) => b.dataset[k]).join();
   const fresh = shown[id]?.state !== state;
   shown[id] = { html, state };
+  if (!fresh && had?.matches(".typed")) {
+    const wanted = box.cloneNode(false);
+    wanted.innerHTML = html;
+    morph(box, wanted);
+    return false;
+  }
   box.innerHTML = html;
   box.classList.toggle("fresh", fresh);
   if (had) {
@@ -330,6 +348,12 @@ document.addEventListener("click", (e) => {
   else ACTS[act]?.(target.dataset);
   refresh();
 });
+document.addEventListener("input", (e) => {
+  if (!e.target.matches("[data-field]") || !moneyActs) return;
+  moneyActs.type({ field: e.target.dataset.field, value: e.target.value });
+  refresh();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches?.("[data-field]")) e.target.blur(); });
 const moneyActs = pages?.acts();
 const WALLET_ACTS = ["wallet", "close-ask", "ask-again", "change-wallet", "reconnect", "diagnostics"]; // the same on every tab
 $("ask").addEventListener("cancel", (e) => { e.preventDefault(); moneyActs["close-ask"](); refresh(); });

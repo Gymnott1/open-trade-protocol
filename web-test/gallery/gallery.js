@@ -35,15 +35,19 @@ screens["free-help"] = () => ({ ...screens["free-home"](), help: true });
 const E = (text) => BigInt(Math.round(Number(text) * 1e6)) * 10n ** 12n;
 const ME = `0x41c2${"a7".repeat(16)}9ae0`;
 const MIN = 60, H = 3600;
-const OPEN = [["0.001", 4, 0], ["0.0001", 24, 2 * MIN], ["0.01", 4, 6 * MIN], ["0.001", 24, 11 * MIN], ["0.0001", 4, 18 * MIN], ["0.001", 4, 25 * MIN], ["0.0001", 24, 40 * MIN], ["0.01", 24, 23 * H], ["0.001", 24, 5 * 24 * H]];
-const cards = OPEN.map(([stake, h, age], i) => ({ id: 40 - i, stake: E(stake), window: h * H, age, own: i === 2 }));
+const OPEN = [["0.001", 4, 4 * H - 20, 12], ["0.0001", 24, 6 * 24 * H + 23 * H, 0], ["0.0137", 4, 3 * H + 54 * MIN, 1], ["0.00255", 24, 5 * 24 * H, 204], ["0.0001", 4, 41 * MIN + 9, 3], ["0.001", 4, 25 * MIN, 8], ["0.123456", 24, 2 * 24 * H + 13 * H, 1204], ["12.5", 24, 23 * H + 41 * MIN, 0]];
+const cards = Array.from({ length: 60 }, (_, i) => { const [stake, h, until, games] = OPEN[i % OPEN.length]; return { id: 90 - i, stake: E(stake), window: h * H, until, games, poster: `0x${(i * 37 % 256).toString(16).padStart(2, "0")}${"c4".repeat(17)}9d1e`, own: i === 2 }; });
+const huge = cards.map((c) => ({ ...c, stake: E("123456.123456"), games: 12041, own: true }));
 const g = (is, more = {}) => ({ id: 7, is, stake: E("0.001"), window: 86400, pot: E("0.0021"), mineBack: E("0.0021"), credit: 0n, hand: "rock", theirs: null, own: true, until: 23 * H + 41 * MIN, ...more });
 const list = [g("move", { until: 28 * MIN + 5, own: false, hand: null }), g("reveal", { until: 8 * MIN + 14 }), g("pot", { hand: "paper" }), g("claimed", { until: 12 * MIN, hand: "scissors" }), g("wait", { own: false, hand: "paper" }),
   g("open", { until: 6 * 24 * H, stake: E("0.0001") }), g("win"), g("missed-lose")];
+const ended = ["win", "lose", "draw", "missed-win", "missed-lose", "slept"].map((is) => g(is));
 const soon = { is: "move", until: 28 * MIN + 5, more: 1 };
 const wide = matchMedia("(min-width: 1000px)");
 const fit = (alert) => show.rows(innerWidth, innerHeight, alert, true);
-const board = (more = {}) => show.board({ games: cards.slice(0, fit(false).cards), stake: "", page: 1, pages: 4, count: 2, loaded: true, problem: null, ...more });
+const board = (more = {}) => show.board({ games: cards.slice(0, fit(false).cards), shown: 57, fits: 60, open: 60, known: 1840, covers: "all", page: 1, pages: 4, count: 2, loaded: true, problem: null, ...more });
+const filter = (more = {}) => panel(show.filter({ from: "0.001", to: "", left: "", poster: "", wrong: false, shown: 14, open: 57, fits: 16, known: 5000, covers: "newest", ...more }));
+const form = (more = {}) => panel(show.form({ move: "rock", stake: "0.001", wei: E("0.001"), fees: E("0.00001"), balance: E("0.0423"), window: 86400, ...more }));
 const mine = (more = {}) => show.mine({ games: list.slice(0, fit(false).mine), page: 1, pages: 2, credit: E("0.0042"), me: ME, wallet: "MetaMask", collecting: false, ...more });
 const beside = (html) => `${show.head()}<div class="own">${html}</div>`;
 /** On a phone the game covers the board. On a wide screen the board stays and the game opens beside it. */
@@ -61,16 +65,22 @@ Object.assign(screens, {
   "money-board-alert": () => main(board(), mine(), wide.matches ? "" : alertBar(soon)),
   "money-board-claiming": () => main(board(), mine(), wide.matches ? "" : alertBar({ is: "claiming" })),
   "money-empty": () => main(board({ games: [], pages: 1, count: 0 }), mine({ games: [], credit: 0n })),
-  "money-empty-filter": () => main(board({ games: [], pages: 1, stake: "0.01" }), mine(), wide.matches ? "" : alertBar(soon)),
+  "money-empty-filter": () => main(board({ games: [], pages: 1, filters: 2, shown: 0, fits: 0 }), mine(), wide.matches ? "" : alertBar(soon)),
+  "money-board-filtered": () => main(board({ filters: 2, sort: "time", turned: true, shown: 14, fits: 14, pages: 12, page: 11 })), "money-board-loading-older": () => main(board({ covers: "so far", sort: "games" })),
+  "money-board-newest": () => main(board({ games: huge.slice(0, fit(false).cards), covers: "newest", known: 5000, open: 1234, fits: 1234, shown: 1180, sort: "stake", filters: 3, pages: 123, page: 100 })),
+  "money-filter": filter(), "money-filter-empty": filter({ from: "", shown: 57, covers: "all" }), "money-filter-wrong": filter({ from: "abc", wrong: true, covers: "so far", poster: ME }),
+  "money-ended": () => own({ games: ended.slice(0, fit(false).mine), credit: 0n })(),
   "money-loading": () => main(board({ games: [], pages: 1, count: 0, loaded: false }), mine({ games: [], credit: 0n, me: null })),
   "money-chain-error": () => main(board({ games: [], pages: 1, count: 0, loaded: false, problem: "x" }), mine({ games: [], credit: 0n })),
   "money-mine": own(), "money-mine-none": own({ games: [], credit: 0n, me: null }), "money-mine-offline": own({ wallet: null, credit: 0n }), "money-mine-collecting": own({ collecting: true }),
-  "money-post": panel(show.form({ move: null, stake: "0.001", window: 86400 })), "money-post-ready": panel(show.form({ move: "rock", stake: "0.01", window: 14400 })),
-  "money-post-alert": panel(show.form({ move: "paper", stake: "0.0001", window: 86400, checking: true }), "", true),
-  "money-backup": panel(show.backup.ask()), "money-backup-sign": panel(show.backup.signing({ n: 1, wallet: "MetaMask" })), "money-backup-sign-slow": panel(show.backup.signing({ n: 2, slow: true, wallet: "MetaMask" })), "money-backup-again": panel(show.backup.again()), "money-backup-safe": panel(show.backup.safe({ move: "rock", stake: "0.001" })),
+  "money-post": form({ move: null }), "money-post-ready": form({ stake: "0.01", wei: E("0.01"), window: 14400, balance: null }),
+  "money-post-other": form({ other: true, stake: "0.0025", wei: E("0.0025") }), "money-post-other-empty": form({ other: true, stake: "", wei: undefined, why: "empty" }), "money-post-other-small": form({ other: true, stake: "0.00005", wei: undefined, why: "small" }),
+  "money-post-other-poor": form({ other: true, stake: "123.456789", wei: E("123.456789") }),
+  "money-post-alert": panel(show.form({ move: "paper", stake: "0.0001", wei: E("0.0001"), fees: E("0.00001"), balance: E("0.0423"), window: 86400, checking: true }), "", true),
+  "money-backup": panel(show.backup.ask()), "money-backup-sign": panel(show.backup.signing({ n: 1, wallet: "MetaMask" })), "money-backup-sign-slow": panel(show.backup.signing({ n: 2, slow: true, wallet: "MetaMask" })), "money-backup-again": panel(show.backup.again()), "money-backup-safe": panel(show.backup.safe({ move: "rock", stake: E("0.001") })),
   "money-restore-sign": panel(show.backup.signing({ n: 0, slow: true, wallet: "MetaMask" })), "money-code-shown": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, safe: true }), "tight"),
   "money-backup-code": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, why: "wallet", copied: false }), "tight"), "money-backup-copied": panel(show.backup.code({ code: `0x${"4f".repeat(32)}`, copied: true, kept: true }), "tight"),
-  "money-take": panel(show.take({ game: cards[0] }), "form"), "money-take-checking": panel(show.take({ game: cards[0], checking: true }), "form"),
+  "money-take": panel(show.take({ game: cards[0], games: 12, until: 3 * H }), "form"), "money-take-checking": panel(show.take({ game: cards[6], games: 1204, until: 6 * 24 * H, checking: true }), "form"),
   "money-poor-claim": panel(show.poor({ need: E("0.00101"), have: E("0.001"), what: "claim", address: ME })), "money-poor-post": panel(show.poor({ need: E("0.01101"), have: 0n, what: "post", address: ME })),
   "money-move": panel(show.move({ until: left, stake: E("0.001"), chosen: null }), "form due"), "money-move-near": panel(show.move({ until: 4 * MIN + 9, stake: E("0.001"), chosen: "scissors", near: true }), "form due"),
 });

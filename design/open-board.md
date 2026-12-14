@@ -192,12 +192,23 @@ It reads the chain through its own connection, not the wallet's, and counts ever
 - "Copy diagnostics" is kept in memory only and leaves the page only when the player presses it. It shows public addresses, so it links the player to them. Whoever gets it can't play, sign or pay with it.
 - If the player approves a payment after the page stopped waiting, it still counts, once. The contract refuses the same hidden move twice.
 
+### The list of open challenges
+
+- One line per challenge: stake, poster, the poster's finished games, time left to take it. The contract sets that time: 4 hours for a 4-hour challenge, 7 days for a 24-hour one.
+- Order: newest, time left, stake, poster's games. Pressing the order in use turns it around. Filter: stake from and to, time left, poster.
+- Both happen on the player's device, so they cover only the loaded challenges: the newest 5,000 at most. The line under the list says "all loaded", "still loading older ones" or "only the newest 5,000 searched".
+- At most 3 places per wallet, counted after filter and order. Typing a wallet's address shows all of its challenges. A short address can be imitated, so compare the whole one if it matters.
+- When the time is up, the line goes, and a claim that is open on the screen is refused before the wallet is asked.
+- A stake can be any amount from 0.0001, the contract's own minimum, with at most 6 digits after the point. The contract has no maximum. Balance and fees are checked while typing, and read from the chain again before the wallet opens.
+
+**Cheapest foul play:** many wallets. The limit counts wallets, not people, so it only makes the attacker use one more wallet for every 3 places. The stakes come back on cancelling, so the cost is the fees. "Poster's games" can be raised by playing against yourself. Neither takes money from anybody: it wastes a player's time. Filters help against the first, nothing helps against the second.
+
 ### What can be faked, and for how much
 
 | Number | Cost to fake | What protects it |
 |---|---|---|
 | Open challenges | The stake is locked, and can be cancelled | At most 3 per wallet on the board. The stats count them all |
-| Games, staked ETH, wins, ranking | ✔ 0.0000038 in fees per fake win | Nothing. The page says so |
+| Games, the poster's games in the list, staked ETH, wins, ranking | ✔ 0.0000038 in fees per fake win | Nothing. The page says so |
 | "On the Play page" | Nothing | Nothing. The page says "approximate" |
 | Biggest open stake, total staked | The stake is locked and can be cancelled: about 0.000002 in fees. Cancelled ones leave the total | Nothing |
 | Latest result, moves played | ✔ 0.0000038 in fees per fake game | Nothing |

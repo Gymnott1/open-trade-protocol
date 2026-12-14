@@ -280,12 +280,33 @@ describe("Test money in two browsers", () => {
       await core.connect(player).post(local.chain.deployment.board, stake, coder.encode(["uint32", "bytes32", "bytes32"], [86400, ethers.hexlify(ethers.randomBytes(32)), ethers.ZeroHash]), { value: stake + stake / 10n });
     }
     await open(a);
-    await a.until("document.querySelectorAll('.card').length === 4", 30_000);
+    const stakes = (p) => p.run("[...document.querySelectorAll('.card b')].map((e) => e.textContent)");
+    await a.until("document.querySelectorAll('.card').length === 5", 30_000);
     await says(a, "1/3");
+    await says(a, "12 open · all loaded");
+    assert.match(await a.run("document.querySelector('.card .clock').textContent"), /^(6 d 23|7 d 0) h$/);
     await a.click("[data-act=page][data-value='2']");
     await says(a, "2/3");
-    await a.click("[data-act=filter][data-value='0.01']");
-    await a.until("document.querySelectorAll('.card').length === 4 && [...document.querySelectorAll('.card b')].every((e) => e.textContent === '0.01')");
+    await a.click("[data-act=sort][data-value=stake]");
+    await says(a, "1/3");
+    assert.deepEqual(await stakes(a), ["0.01", "0.01", "0.01", "0.01", "0.001"]);
+    await a.click("[data-act=sort][data-value=stake]"); // the other way round
+    assert.deepEqual(await stakes(a), Array(5).fill("0.001"));
+    await a.click("[data-act=filter]");
+    await a.click("#from");
+    await a.keys("0.005");
+    assert.deepEqual(await a.run("[document.activeElement.id, document.activeElement.value]"), ["from", "0.005"], "the field stays in use while the page counts");
+    await says(a, "Show 4");
+    await a.click("#poster");
+    await a.keys((await local.chain.rpc.getSigner(5)).address.slice(0, 8));
+    await says(a, "Show 2");
+    await a.click("[data-act=board]");
+    await a.until("document.querySelectorAll('.card').length === 2");
+    assert.deepEqual(await stakes(a), ["0.01", "0.01"]);
+    await a.click("[data-act=filter]");
+    await a.click("[data-act=clear-filter]");
+    await says(a, "Show 12");
+    await a.click("[data-act=board]");
   });
 
   it("stats, ranking and both votes", async () => {
@@ -320,6 +341,46 @@ describe("Test money in two browsers", () => {
     await a.click("[data-tab=vote]");
     await says(a, "Thanks for voting");
     assert.equal(local.relay.kept.size, 1);
+  });
+
+  it("a whole game for a stake typed by hand, in both browsers: below the least is refused, the rest is paid to the last digit", async () => {
+    await open(b); // Firefox posts
+    await b.click("[data-act=post]");
+    await b.click("#side [data-move=rock]");
+    await b.click("#side [data-act=other-stake]");
+    await b.click("#stake");
+    await b.keys("0.00005");
+    await says(b, "The least is 0.0001");
+    assert.equal(await b.run("document.querySelectorAll('#side [data-act=send-post]').length"), 0);
+    await b.click("#side [data-act=stake]");
+    await b.click("#side [data-act=other-stake]");
+    await b.click("#stake");
+    await b.keys("0.00137");
+    assert.deepEqual(await b.run("[document.activeElement.id, document.activeElement.value]"), ["stake", "0.00137"]);
+    await says(b, "You pay 0.001507 test ETH");
+    await b.click("#side [data-act=send-post]");
+    await press(b);
+    await shows(b, "Posted");
+    await open(a);
+    await a.until("document.querySelector('.card b')?.textContent === '0.00137'");
+    await a.click(".card [data-act=take]");
+    await shows(a, "Claim it for 0.00137");
+    assert.match(await a.text(), /(6 d 23|7 d 0) h left to take it/);
+    await a.click("[data-act=claim]");
+    await press(a);
+    await shows(a, "Send your move");
+    await a.click("[data-move=paper]");
+    await a.click("[data-act=send-move]");
+    await press(a);
+    await shows(a, "Your move is in");
+    await shows(b, "Reveal now");
+    await b.click("[data-act=reveal]");
+    await press(b);
+    await shows(b, "You lose");
+    await shows(a, "You win");
+    const color = (p) => p.run("getComputedStyle(document.querySelector('.is-win h1, .is-lose h1')).color");
+    assert.deepEqual([await color(a), await color(b)], ["rgb(79, 220, 134)", "rgb(255, 122, 122)"]);
+    await says(a, "0.00274 is yours");
   });
 
   it("nothing broke the page's own rules, and only this computer was contacted", async () => {

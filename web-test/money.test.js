@@ -447,15 +447,15 @@ describe("Test money without a screen", () => {
       for (const [p, stake] of [[a, S], [a, S], [b, E("0.01")], [a, S], [a, S], [b, S]]) ids.push(await post(p, "rock", { stake }));
       await a.m.cancel(ids[4]);
       await see(c);
-      const shown = (stake) => c.m.open(stake).map((g) => g.id).filter((id) => ids.includes(id));
+      const shown = (stake) => c.m.list({ from: stake, to: stake }).list.map((g) => g.id).filter((id) => ids.includes(id));
       assert.deepEqual(shown(), [5, 3, 2, 1, 0].map((i) => ids[i]));
-      assert.deepEqual(shown(E("0.01")), [ids[2]]);
+      assert.deepEqual(shown("0.01"), [ids[2]]);
       const more = [await post(a), await post(a)];
       await see(c);
-      assert.deepEqual(c.m.open().filter((g) => g.poster === a.address).map((g) => g.id), [more[1], more[0], ids[3]]);
+      assert.deepEqual(c.m.list().list.filter((g) => g.poster === a.address).map((g) => g.id), [more[1], more[0], ids[3]]);
       await local.skip(WINDOW + 1);
       await see(c, a);
-      assert.equal(c.m.open().filter((g) => g.window === WINDOW).length, 0);
+      assert.equal(c.m.list().list.filter((g) => g.window === WINDOW).length, 0);
       assert.equal(is(a, ids[0]), "unwanted");
     });
 
@@ -494,7 +494,7 @@ describe("Test money without a screen", () => {
       assert.equal(c.m.complete, true);
       const last = Number(await local.contract("TradeCore", local.deployment.core, local.rpc).nextId()) - 1;
       assert.equal(c.m.games.size, last);
-      assert.equal(c.m.open().filter((g) => g.poster === a.address).length, 3);
+      assert.equal(c.m.list().list.filter((g) => g.poster === a.address).length, 3);
       assert.ok(c.m.stats().open >= 230);
       const held = await local.rpc.getBalance(local.deployment.core);
       let credits = 0n;
