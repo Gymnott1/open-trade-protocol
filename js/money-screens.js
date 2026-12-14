@@ -136,7 +136,7 @@ export function trouble({ job: j, until, near, network }) {
     withdrawn: ["They took it back", `The challenge was cancelled before your claim. ${paid}`, button("board", "See other challenges", "strong")],
     closed: ["It just closed", "Nobody can claim it any more. If your wallet still sends it, the stake comes back.", button("board", "See other challenges", "strong")],
     taken: ["Too late to take it back", "Someone just claimed it. Now they choose a move.", button("drop-job", "See the game", "strong")],
-    early: ["Not yet", "Your wallet's connection doesn't show their move yet. Your move stays hidden. Try again in a moment.", button("reveal", "Try again", "strong"), button("board", "Back")],
+    early: ["Not yet", "Not every network server shows their move yet. Your move stays hidden. Try again in a moment.", button("reveal", "Try again", "strong"), button("board", "Back")],
     storage: ["This browser keeps nothing", "Your hidden move would be lost, so nothing was sent. Use a normal window.", button("board", "Back", "strong")],
     "refused-by-chain": ["The contract said no", "The game changed before this arrived. You paid only the network fee.", button("drop-job", "See what happened", "strong")],
     other: ["That didn't work", `Your wallet says: ${esc(j.text || "no reason given")}`, retry, back],

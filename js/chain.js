@@ -30,23 +30,37 @@ export class Chain {
   /** No new block for a minute. Deadlines keep running meanwhile. */
   get stopped() { return this.block > 0 && this.clock() - this.blockAt > 60; }
 
-  /** Several questions in one request. If one server fails, the next is asked. */
-  async ask(questions, from = this.use) {
+  /** Several questions in one request to one server. */
+  async askOne(at, questions) {
+    const first = this.n + 1;
     const body = JSON.stringify(questions.map(([method, ...params]) => ({ jsonrpc: "2.0", id: ++this.n, method, params })));
-    const first = this.n - questions.length + 1;
+    const response = await this.fetch(this.rpcs[at], { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(10_000) });
+    const answers = [await response.json()].flat();
+    const found = questions.map((_, k) => answers.find((a) => a.id === first + k));
+    if (found.some((a) => !a)) throw new Error(answers[0]?.error?.message ?? "no answer");
+    return found.map((a) => (a.error ? new Error(a.error.message) : a.result));
+  }
+
+  /** If one server fails, the next is asked. */
+  async ask(questions, from = this.use) {
     let problem;
     for (let i = 0; i < this.rpcs.length; i++) {
       const at = (from + i) % this.rpcs.length;
       try {
-        const response = await this.fetch(this.rpcs[at], { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(10_000) });
-        const answers = [await response.json()].flat();
-        const found = questions.map((_, k) => answers.find((a) => a.id === first + k));
-        if (found.some((a) => !a)) throw new Error(answers[0]?.error?.message ?? "no answer");
+        const found = await this.askOne(at, questions);
         this.use = at;
-        return found.map((a) => (a.error ? new Error(a.error.message) : a.result));
+        return found;
       } catch (e) { problem = e; }
     }
     throw problem;
+  }
+
+  /** The same question to every server, for when one that lies would cost money. Leaves out servers that are down, and those that stand still while another goes on. */
+  async askAll(question) {
+    const all = (await Promise.all(this.rpcs.map((_, at) => this.askOne(at, [["eth_getBlockByNumber", "latest", false], question]).catch(() => null))))
+      .filter((a) => a && a[0]?.timestamp && !(a[1] instanceof Error));
+    const going = all.filter(([block]) => this.clock() - Number(block.timestamp) < 180);
+    return (going.length ? going : all).map(([, answer]) => answer);
   }
 
   // ---- questions and how to read the answers ----
