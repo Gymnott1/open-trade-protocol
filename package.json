@@ -15,6 +15,7 @@
     "deploy:testnet": "hardhat compile --build-profile production && node scripts/deploy.js --testnet",
     "verify:testnet": "node scripts/verify.js",
     "game:testnet": "node scripts/testnet-game.js",
+    "board:testnet": "node scripts/testnet-board.js",
     "web": "node scripts/serve-web.js",
     "local": "hardhat compile --quiet && node scripts/local.js",
     "test:web": "node --test --test-concurrency=1 \"web-test/*.test.js\""

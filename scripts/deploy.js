@@ -1,4 +1,4 @@
-// Deploys all four contracts and records them in deployments/<chain id>.json.
+// Deploys all the contracts and records them in deployments/<chain id>.json.
 // Local chain by default; --testnet uses Base Sepolia and the wallet in .env.
 import { ethers } from "ethers";
 import { UserError, artifact, connect, isLowFunds, readDeployment, writeDeployment } from "../lib/chain.js";
@@ -49,6 +49,8 @@ async function main() {
     await deploy("RockPaperScissors", TradeCore);
     const Jury = await deploy("Jury", settings.jurorStake, settings.disputeDeposit, settings.juryWindow, settings.answerWindow);
     await deploy("Delivery", TradeCore, Jury, settings.riderWait);
+    await deploy("OpenRps", TradeCore);
+    await deploy("Poll");
 
     const file = writeDeployment(chainId, {
       chainId, network: networkName, deployer: address, deployedAt: new Date().toISOString(),

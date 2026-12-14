@@ -6,7 +6,7 @@ import path from "node:path";
 import { expect } from "chai";
 import { network } from "hardhat";
 import { ethers } from "ethers";
-import { ROOT } from "../lib/chain.js";
+import { ROOT, artifact } from "../lib/chain.js";
 
 const P1 = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 const P2 = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
@@ -161,6 +161,8 @@ describe("Command line game", function () {
       expect(deployed.ok, deployed.text).to.equal(true);
       const record = JSON.parse(fs.readFileSync(path.join(folder, "deployments", "84532.json"), "utf8"));
       expect(record.details.Delivery.args).to.deep.equal([record.contracts.TradeCore, record.contracts.Jury, "3600"]);
+      expect(Object.keys(record.contracts)).to.deep.equal(["TradeCore", "RockPaperScissors", "Jury", "Delivery", "OpenRps", "Poll"]);
+      expect([record.details.OpenRps.args, record.details.Poll.args]).to.deep.equal([[record.contracts.TradeCore], []]);
       expect((await run("deploy.js", ["--testnet"], env)).text).to.include("Already deployed");
       expect((await run("play.js", ["status"], { ...env, PLAYER: "1" })).text).to.include("unset PLAYER");
 
@@ -168,6 +170,24 @@ describe("Command line game", function () {
       expect(game.ok, game.text).to.equal(true);
       expect(game.text).to.include("You won!").and.include("0.0002 ETH sent to " + wallet).and.not.include(key);
       expect(game.text.match(/https:\/\/base-sepolia\.blockscout\.com\/tx\/0x[0-9a-f]{64}/g)).to.have.length(11);
+
+      // The open board, played by the website's own code: post, claim, move, reveal, and both collect.
+      const board = await run("testnet-board.js", [], env);
+      expect(board.ok, board.text).to.equal(true);
+      expect(board.text).to.include("Taker wins").and.include("Poster got 0.00001").and.include("Taker got 0.0002").and.not.include(key);
+      for (const step of ["post", "claim", "move", "reveal", "collect"]) expect(board.text).to.match(new RegExp(`${step} +https://base-sepolia`));
+      const core = new ethers.Contract(record.contracts.TradeCore, artifact("TradeCore").abi, chain);
+      const [id, second] = [await core.nextId() - 1n, /Player 2: (0x\w{40})/.exec(board.text)[1]];
+      expect([await core.balances(wallet), await core.balances(second), await chain.getBalance(core)]).to.deep.equal([0n, 0n, 0n]);
+      expect((await new ethers.Contract(record.contracts.OpenRps, artifact("OpenRps").abi, chain).page(id + 1n, 1))[0].shown).to.equal(1n);
+
+      // Stopped halfway, for example by a lost connection: the next run goes on with the same challenge.
+      const half = await run("testnet-board.js", ["--stop-after", "claim"], env);
+      expect(half.text).to.include(`Challenge ${id + 1n}`).and.include("Stopped after claim");
+      const rest = await run("testnet-board.js", [], env);
+      expect(rest.ok, rest.text).to.equal(true);
+      expect(rest.text).to.include(`Going on with challenge ${id + 1n}`).and.include("Taker wins");
+      expect(await core.nextId()).to.equal(id + 2n);
     } finally {
       chain.destroy();
       await standIn.close();

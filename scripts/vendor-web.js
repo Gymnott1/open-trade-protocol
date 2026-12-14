@@ -19,3 +19,8 @@ bundle("noble.js", noble,
   `@noble/curves ${version(noble)} and @noble/hashes, MIT License, (c) Paul Miller`);
 bundle("eth.js", ROOT, 'export { AbiCoder, encodeRlp, keccak256 } from "ethers";',
   `ethers ${version(ROOT, "node_modules", "ethers")}, MIT License, (c) Richard Moore`);
+
+// The MIT licence asks that its text goes along with every copy.
+const licences = [["ethers", "ethers", "LICENSE.md"], ["@noble/curves", "@noble/curves", "LICENSE"], ["@noble/hashes", "@noble/hashes", "LICENSE"]];
+fs.writeFileSync(path.join(ROOT, "web", "vendor", "LICENSES.txt"), licences.map(([name, folder, file]) =>
+  `${name}\n\n${fs.readFileSync(path.join(ROOT, "node_modules", folder, file), "utf8").trim()}\n`).join("\n----------\n\n"));
