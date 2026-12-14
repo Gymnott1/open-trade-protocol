@@ -1,5 +1,6 @@
 // Reads the test network through its own connection, so the site does not have to believe the player's wallet.
 import { AbiCoder, encodeRlp, keccak256 } from "../vendor/eth.js";
+import { ask } from "./diagnostics.js";
 
 const abi = AbiCoder.defaultAbiCoder();
 const ENTRY = ["id uint256", "state uint8", "poster address", "taker address", "stake uint256", "window uint32", "takeBy uint64",
@@ -60,7 +61,7 @@ export class Chain {
     const all = (await Promise.all(this.rpcs.map((_, at) => this.askOne(at, [["eth_getBlockByNumber", "latest", false], question]).catch(() => null))))
       .filter((a) => a && a[0]?.timestamp && !(a[1] instanceof Error));
     const going = all.filter(([block]) => this.clock() - Number(block.timestamp) < 180);
-    return (going.length ? going : all).map(([, answer]) => answer);
+    return (going.length ? going : all).map(([block, answer]) => ({ block: block.number, answer }));
   }
 
   // ---- questions and how to read the answers ----
@@ -117,7 +118,7 @@ export class Chain {
 
   /** The wallet's network provider may be slow or drop a transaction. If it hands over the signed one, send it ourselves. */
   async forward(provider, hash) {
-    const t = await provider.request({ method: "eth_getTransactionByHash", params: [hash] });
+    const t = await ask(provider, "eth_getTransactionByHash", [hash]);
     if (!t || t.blockNumber || !t.r) return false;
     const raw = serialize(t);
     if (!raw || keccak256(raw) !== hash) return false;

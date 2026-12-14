@@ -1,4 +1,6 @@
 // Finds browser wallets (EIP-6963, and the older window.ethereum) and talks to the one the player picks.
+import { ask } from "./diagnostics.js";
+
 export class Wallets {
   constructor(page = globalThis) {
     this.page = page;
@@ -25,18 +27,37 @@ export const because = (why) => Object.assign(new Error(why), { why });
 export async function answer(provider, method, params, seconds) {
   let timer;
   const late = new Promise((_, no) => { timer = setTimeout(() => no(because("slow")), seconds * 1000); });
-  try { return await Promise.race([provider.request(params ? { method, params } : { method }), late]); } finally { clearTimeout(timer); }
+  try { return await Promise.race([ask(provider, method, params), late]); } finally { clearTimeout(timer); }
 }
 
-/** Asks the wallet to change to the test network, and to add it if it does not know it. */
+const unknown = (e) => e?.code === -32601 || e?.code === 4200;
+/** Takes back the old permission and asks the player to choose the account again. Older wallets that can't do this are asked the usual way. */
+export async function chooseAfresh(provider, { quick, window }) {
+  await answer(provider, "wallet_revokePermissions", [{ eth_accounts: {} }], quick).catch(() => {}); // whatever comes back, the question that follows is the one that counts
+  try { await answer(provider, "wallet_requestPermissions", [{ eth_accounts: {} }], window); } catch (e) { if (!unknown(e)) throw e; }
+  return answer(provider, "eth_requestAccounts", null, window);
+}
+
+/** Does the permission of this site cover the network? null: the wallet doesn't say. */
+async function covers(provider, chainId, quick) {
+  const list = await answer(provider, "wallet_getPermissions", null, quick).catch(() => null);
+  const networks = Array.isArray(list) ? list.flatMap((p) => p?.caveats ?? []).find((c) => c?.type === "restrictNetworkSwitching")?.value : null;
+  return Array.isArray(networks) ? networks.some((n) => Number(n) === chainId) : null;
+}
+
+/** Asks the wallet to change to the test network, and to add it if it does not know it.
+ *  Returns true if the permission did not cover this network before. MetaMask allows accounts per network and gives a network that comes later none,
+ *  while eth_accounts still names them. Every signature and payment would then fail with 4100, so the account has to be chosen again. */
 export async function useNetwork(provider, { chainId, name, rpcs, explorer }, { quick, window }) {
   const id = `0x${chainId.toString(16)}`;
   const on = async () => Number(await answer(provider, "eth_chainId", null, quick)) === chainId;
-  if (await on()) return;
+  const isNew = (await covers(provider, chainId, quick)) === false;
+  if (await on()) return isNew;
   try { await answer(provider, "wallet_switchEthereumChain", [{ chainId: id }], window); } catch (e) {
     if (e?.code === 4001 || e?.why) throw e;
     await answer(provider, "wallet_addEthereumChain", [{ chainId: id, chainName: name, rpcUrls: rpcs, nativeCurrency: { name: "Test ETH", symbol: "ETH", decimals: 18 },
       ...(explorer ? { blockExplorerUrls: [explorer] } : {}) }], window);
   }
   if (!(await on())) throw because("network");
+  return isNew;
 }

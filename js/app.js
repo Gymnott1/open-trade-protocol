@@ -255,9 +255,10 @@ function tick() {
 }
 
 // ---- what the player does ----
-async function toClipboard() {
+async function toClipboard(text) {
   const input = document.querySelector("#side .link") ?? document.querySelector(".link");
-  try { await navigator.clipboard.writeText(input.value); return true; } catch { input.select(); return document.execCommand("copy"); }
+  const value = text ?? input.value;
+  try { await navigator.clipboard.writeText(value); return true; } catch { if (input?.value !== value) return false; input.select(); return document.execCommand("copy"); }
 }
 function saveFile(name, text) {
   const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
@@ -330,7 +331,7 @@ document.addEventListener("click", (e) => {
   refresh();
 });
 const moneyActs = pages?.acts();
-const WALLET_ACTS = ["wallet", "close-ask", "ask-again", "change-wallet"]; // the same on every tab
+const WALLET_ACTS = ["wallet", "close-ask", "ask-again", "change-wallet", "reconnect", "diagnostics"]; // the same on every tab
 $("ask").addEventListener("cancel", (e) => { e.preventDefault(); moneyActs["close-ask"](); refresh(); });
 const voteJob = { again: () => pages.withWallet(() => money.again("vote")), "drop-job": () => money.forget("vote"), switch: () => { pages.key = "vote"; pages.at = "job"; return moneyActs.switch(); }, connect: () => pages.withWallet(() => money.again("vote")) };
 wide.addEventListener("change", () => refresh());

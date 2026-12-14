@@ -93,6 +93,7 @@ export const form = ({ move, stake, window, checking }) => { const s = STAKES.in
 
 const NUDGE = "Nothing opened? Your wallet may be locked. Click its icon at the top of your browser.";
 const SILENT = "It may be locked, or its window is hidden. Click its icon at the top of your browser, then try again.";
+const diagnostics = (done) => button("diagnostics", done || "Copy diagnostics");
 const hint = (slow) => `<p class="small hint" role="status">${slow ? NUDGE : ""}</p>`;
 /** Why a wallet did nothing, in words that say what to do now. [title, text] */
 const WALLET_SAYS = ({ why, text, wallet = "Your wallet" }) => ({
@@ -100,7 +101,7 @@ const WALLET_SAYS = ({ why, text, wallet = "Your wallet" }) => ({
   slow: [`${esc(wallet)} didn't answer`, SILENT],
   busy: ["A question is already open", `${esc(wallet)} still waits for an answer. Click its icon at the top of your browser.`],
   locked: ["Your wallet is locked", "Click its icon at the top of your browser, unlock it, then try again."],
-  unapproved: ["Your wallet no longer allows this account", "Connect again and choose the account you want to use."],
+  unapproved: ["Your wallet refused this account", "It may not allow it on this network yet. Connect again and choose the account you want to use."],
   network: ["Wrong network", "The wallet is still on another network. Try again and say yes to the test network."],
 })[why] ?? ["That didn't work", `${esc(wallet)} says: ${esc(String(text || "no reason given").slice(0, 140))}`];
 
@@ -112,10 +113,10 @@ export const backup = { // a hidden move that is forgotten is lost money, so thi
     slow ? button(n === 2 ? "sign-again" : n ? "backup-wallet" : "restore-wallet", "Ask again", "strong") : "", n ? button("backup-code", "Use a code instead") : "", button("board", "Cancel"))}`,
   again: () => `${mark("check")}${words("Sign once more", "The first signature is in. A second, equal one shows that your wallet can bring your moves back.")}
     ${actions(button("sign-again", "Sign again", "strong"), button("backup-code", "Use a code instead"), button("board", "Cancel"))}`,
-  trouble: ({ why, text, account: now, n, restoring, wallet }) => (why === "account"
+  trouble: ({ why, text, account: now, n, restoring, wallet, reported }) => (why === "account"
     ? `${mark("wallet")}${words("Your account changed", `Your wallet now uses ${short(now)} here. A backup belongs to one account, so start again with this one. Nothing was paid.`)}${actions(button(restoring ? "board" : "send-post", "Go on", "strong"), button("board", "Back"))}`
-    : `${mark("close", "bad")}${words(...WALLET_SAYS({ why, text, wallet }))}${actions(why === "unapproved" ? button("change-wallet", "Connect again", "strong") : button(restoring ? "restore-wallet" : n === 2 ? "sign-again" : "backup-wallet", "Try again", "strong"),
-      restoring ? button("enter-code", "Use my code") : button("backup-code", "Use a code instead"), button("board", "Back"))}`),
+    : `${mark("close", "bad")}${words(...WALLET_SAYS({ why, text, wallet }))}${actions(why === "unapproved" ? button("reconnect", "Connect again", "strong") : button(restoring ? "restore-wallet" : n === 2 ? "sign-again" : "backup-wallet", "Try again", "strong"),
+      restoring ? button("enter-code", "Use my code") : button("backup-code", "Use a code instead"), button("board", "Back"), diagnostics(reported))}`),
   code: ({ code, why, copied, safe, kept }) => `${mark("key")}${words("Keep this code", `${why === "wallet" ? "Your wallet can't make the backup. " : ""}It opens the hidden moves you post from here. Show it to nobody.`)}
     <input class="link" readonly value="${esc(code)}" aria-label="Backup code"><p class="small">This is not your wallet's key. We never ask for that.</p>
     ${actions(button("saved-code", safe ? "Done" : kept ? "I saved it" : "Copy or save it first", kept || safe ? "strong" : "strong off"), button("copy-code", copied ? "Copied" : "Copy code"), button("save-code", "Save as file"))}`,
@@ -155,7 +156,7 @@ export function waiting({ job: j, until, near, slow, link }) {
     ${actions(button("again", "Send again", "strong"), j.what === "move" ? "" : button(home(j.what), "Back"), explorer(link))}${j.what === "move" ? '<p class="small">Still nothing? Choose another network server in your wallet\'s settings, then send again.</p>' : ""}`;
 }
 
-export function trouble({ job: j, until, near, network, account: now, wallet }) {
+export function trouble({ job: j, until, near, network, account: now, wallet, reported }) {
   const time = j.what === "move" && until ? alarm(until, near) : "";
   const retry = button("again", "Try again", "strong"), back = j.what === "move" ? button("drop-job", "Other move") : button(home(j.what), "Back");
   const paid = j.hash ? "You paid only the network fee." : "Nothing was paid.";
@@ -167,7 +168,8 @@ export function trouble({ job: j, until, near, network, account: now, wallet }) 
     slow: [says("slow")[0], `${SILENT}${runs} If you still say yes there, it counts.`, retry, back],
     busy: [...says("busy"), retry, back],
     locked: [...says("locked"), retry, back],
-    unapproved: [...says("unapproved"), button("change-wallet", "Connect again", "strong"), back],
+    unapproved: [...says("unapproved"), button("reconnect", "Connect again", "strong"), back],
+    reconnected: ["Connected again", `Nothing was sent yet.${runs}`, retry, back],
     account: ["Your account changed", `Your wallet now uses ${now ? short(now) : "another account"} here. Nothing was sent.`, button("drop-job", "Go on", "strong"), back],
     backup: ["First, a backup", "Nothing was paid. Back up your hidden move, then post it.", button("drop-job", "Go on", "strong")],
     network: ["Wrong network", `Your wallet is on another network. Only ${esc(network)} works here.${runs}`, button("switch", "Switch network", "strong"), back],
@@ -181,7 +183,8 @@ export function trouble({ job: j, until, near, network, account: now, wallet }) 
     "refused-by-chain": ["The contract said no", "The game changed before this arrived. You paid only the network fee.", button("drop-job", "See what happened", "strong")],
     other: ["That didn't work", `Your wallet says: ${esc(j.text || "no reason given")}`, retry, back],
   }[j.why];
-  return `${time || mark("close", "bad")}${words(title, text)}${actions(...b)}`;
+  const walletSays = ["refused", "funds", "slow", "busy", "locked", "unapproved", "account", "network", "other"].includes(j.why);
+  return `${time || mark("close", "bad")}${words(title, text)}${actions(...b, walletSays ? diagnostics(reported) : "")}`;
 }
 
 // ---- the wallet: a window in the middle of the page ----
@@ -189,11 +192,11 @@ const asked = (title, text, ...buttons) => `<h2 tabindex="-1">${title}</h2><p>${
 const cancel = button("close-ask", "Cancel");
 const another = (more) => (more ? button("change-wallet", "Another wallet") : "");
 export const wallets = {
-  none: () => asked("No wallet found", "Test money needs a browser with a wallet. Free games don't.", button("ask-again", "Look again", "strong"), button("close-ask", "Close")),
+  none: ({ reported }) => asked("No wallet found", "Test money needs a browser with a wallet. Free games don't.", button("ask-again", "Look again", "strong"), button("close-ask", "Close"), diagnostics(reported)),
   choose: ({ names, now }) => `${asked("Which wallet?", "This page asks only the one you choose.")}<div class="choices">${names.slice(0, 6).map((n, i) => `<button type="button" class="button" data-act="wallet" data-value="${i}">${ICONS.wallet}<span>${esc(n)}</span>${i === now ? "<small>in use</small>" : ""}</button>`).join("")}</div>${actions(cancel)}`,
-  open: ({ name, slow, more }) => `${asked(`Open ${esc(name)}`, "It asks if this page may see your address. Choose the account you want to play with.")}${hint(slow)}${actions(slow ? button("ask-again", "Ask again", "strong") : "", another(more), cancel)}`,
+  open: ({ name, slow, more, again }) => `${asked(`Open ${esc(name)}`, again ? "The network is new there, so it asks once more. Choose the account you want to play with." : "It asks if this page may see your address. Choose the account you want to play with.")}${hint(slow)}${actions(slow ? button("ask-again", "Ask again", "strong") : "", another(more), cancel)}`,
   network: ({ name, slow, network }) => `${asked("Allow the test network", `${esc(name)} asks to add or use ${esc(network)}. Say yes. Other networks don't work here.`)}${hint(slow)}${actions(slow ? button("ask-again", "Ask again", "strong") : "", cancel)}`,
-  trouble: ({ why, text, name, more }) => asked(...WALLET_SAYS({ why, text, wallet: name }), button("ask-again", "Try again", "strong"), another(more), cancel),
+  trouble: ({ why, text, name, more, reported }) => asked(...WALLET_SAYS({ why, text, wallet: name }), button("ask-again", why === "unapproved" ? "Connect again" : "Try again", "strong"), another(more), cancel, diagnostics(reported)),
 };
 
 /** A deadline of another account than the one the wallet shows now. */
