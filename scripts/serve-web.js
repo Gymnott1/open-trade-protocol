@@ -5,7 +5,7 @@ import path from "node:path";
 
 const WEB = path.join(import.meta.dirname, "..", "web");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+  ".svg": "image/svg+xml", ".png": "image/png", ".xml": "application/xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 
 /** `relays`, `rpc`: addresses on this computer the page may also connect to. `extra`: more folders to serve.
  *  `files`: text to answer with instead of a file. `scripts`: more scripts for the page, only used on this computer. `alone`: the page may connect to these addresses only. */

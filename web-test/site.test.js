@@ -13,6 +13,7 @@ import { chrome } from "./browser.js";
 import { shots } from "./shots.js";
 
 const WEB = path.join(import.meta.dirname, "..", "web");
+const SITE = "https://gymnott1.github.io/open-trade-protocol/", REPO = "https://github.com/Gymnott1/open-trade-protocol";
 const file = (name) => readFile(path.join(WEB, name), "utf8");
 
 describe("The website", () => {
@@ -21,14 +22,15 @@ describe("The website", () => {
     const rules = Object.fromEntries(/Content-Security-Policy" content="([^"]+)"/.exec(html)[1].split("; ").map((r) => [r.split(" ")[0], r.split(" ").slice(1)]));
     assert.deepEqual(rules["connect-src"], [...RELAYS, ...deployment.rpcs]);
     assert.deepEqual([rules["default-src"], rules["script-src"], rules["style-src"]], [["'none'"], ["'self'"], ["'self'"]]);
-    assert.doesNotMatch(html, /(src|href)="(https?:)?\/\//);
+    assert.doesNotMatch(html.replace(/<link rel="canonical"[^>]+>/, ""), /(src|href)="(https?:)?\/\//);
   });
 
   it("our own files have no addresses of other sites, inline styles, or emoji", async () => {
     for (const name of ["index.html", "style.css", ...(await readdir(path.join(WEB, "js"))).map((f) => `js/${f}`)]) {
       const text = await file(name);
       if (name === "js/deployment.js") assert.deepEqual(text.match(/https?:\/\/[^"]+/g), [...deployment.rpcs, deployment.explorer]);
-      else assert.doesNotMatch(name === "index.html" ? text.replace(/<meta http-equiv[^>]+>/, "") : text, /https?:\/\//, name);
+      else if (name === "js/wallet.js") assert.deepEqual(text.match(/https?:\/\/[^$`"]+/g), ["https://link.metamask.io/dapp/"]); // a link to tap, never fetched
+      else assert.doesNotMatch(name === "index.html" ? text.replace(/<meta http-equiv[^>]+>/, "").replaceAll(SITE, "").replace(REPO, "").replace("https://schema.org", "") : text, /https?:\/\//, name);
       assert.doesNotMatch(text, / style="|\son\w+="/, name);
       assert.doesNotMatch(text, /\p{Extended_Pictographic}/u, name);
       if (name !== "js/config.js" && name !== "index.html") assert.doesNotMatch(text, /wss:\/\//, name);
@@ -49,6 +51,37 @@ describe("The website", () => {
     const text = await file("js/money-screens.js");
     assert.match(text, /Never enter a wallet key or secret phrase here/);
     for (const f of await readdir(path.join(WEB, "js"))) assert.doesNotMatch(await file(`js/${f}`), /eth_sign\b|eth_signTypedData|signTransaction/, f);
+  });
+
+  it("tells search engines, AI crawlers and link previews what it is, and that no real money is involved", async () => {
+    const html = await file("index.html"), about = await file("about.html"), llms = await file("llms.txt"), map = await file("sitemap.xml");
+    const meta = (page, name) => new RegExp(`<meta (?:name|property)="${name}" content="([^"]+)"`).exec(page)?.[1] ?? "";
+    for (const [page, address] of [[html, SITE], [about, `${SITE}about.html`]]) {
+      const title = /<title>([^<]+)</.exec(page)[1], said = meta(page, "description");
+      assert.ok(title.length >= 20 && title.length <= 65 && said.length >= 80 && said.length <= 160, `${title.length} ${said.length}`);
+      assert.match(said, /test network/i);
+      assert.match(said, /no real money/i);
+      assert.ok(page.includes(`<link rel="canonical" href="${address}">`) && map.includes(`<loc>${address}</loc>`), address);
+      assert.deepEqual([meta(page, "og:url"), meta(page, "og:image"), meta(page, "twitter:card")], [address, `${SITE}social.png`, "summary_large_image"]);
+    }
+    const data = JSON.parse(/<script type="application\/ld\+json">([\s\S]+?)<\/script>/.exec(html)[1]);
+    assert.deepEqual([data["@context"], data["@type"], data.url, data.isAccessibleForFree, data.offers.price], ["https://schema.org", "WebApplication", SITE, true, "0"]);
+    assert.match(data.description, /no real money/i);
+    assert.match(/<noscript>([\s\S]+?)<\/noscript>/.exec(html)[1], /No real money[\s\S]+href="about\.html"/);
+    assert.match(llms, /^# Open Trade Protocol\n\n> .*test network.*no real money/i);
+    const picture = await readFile(path.join(WEB, "social.png"));
+    assert.deepEqual([picture.readUInt32BE(16), picture.readUInt32BE(20)], [1200, 630]);
+    assert.ok(picture.length < 300_000, `${picture.length} bytes`);
+  });
+
+  it("the explanation needs no JavaScript, contacts nobody, and gives the rules of the contract", async () => {
+    const about = await file("about.html"), rules = await readFile(path.join(WEB, "..", "contracts", "OpenRps.sol"), "utf8");
+    assert.doesNotMatch(about, /<script|<iframe|<img|<form| style="/);
+    assert.match(about, /Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"/);
+    assert.ok(rules.includes("MOVE_TIME = 30 minutes") && about.includes("30 minutes"));
+    assert.ok(rules.includes("stake + stake / 10") && about.includes("10% deposit"));
+    assert.ok(rules.includes("window == 4 hours || window == 24 hours") && about.includes("4 or 24 hours"));
+    assert.ok(about.includes(deployment.board));
   });
 
   it("text is readable: contrast of 4.5 or more everywhere", async () => {

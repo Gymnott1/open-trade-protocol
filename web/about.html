@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0c11">
+<meta name="description" content="How hidden moves, stakes and deadlines work in Open Trade Protocol, a game on the Base Sepolia test network. No real money.">
+<title>How it works: rock paper scissors with hidden moves | Open Trade</title>
+<link rel="canonical" href="https://gymnott1.github.io/open-trade-protocol/about.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Open Trade Protocol">
+<meta property="og:title" content="How it works: rock paper scissors with hidden moves | Open Trade">
+<meta property="og:description" content="How hidden moves, stakes and deadlines work in Open Trade Protocol, a game on the Base Sepolia test network. No real money.">
+<meta property="og:url" content="https://gymnott1.github.io/open-trade-protocol/about.html">
+<meta property="og:image" content="https://gymnott1.github.io/open-trade-protocol/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rock, scissors and paper hands. Beat a stranger. Test network, no real money.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="reading">
+<main class="plain">
+  <p><strong>Open Trade</strong></p>
+  <h1>How it works</h1>
+  <p>Open Trade Protocol is rock paper scissors between two people who don't know or trust each other. Nobody can change a move after seeing yours, and nobody runs the game, not even its makers.</p>
+  <p><strong>This is a test network. There is no real money anywhere.</strong> Games with stakes use test ETH on Base Sepolia, which is free and has no value. Never use a wallet that holds real money.</p>
+  <p><a class="button strong" href="./">Play</a></p>
+
+  <h2>Free games</h2>
+  <p>Find a stranger or send a friend a link. No wallet and no account. Both players lock in a hidden move, then both moves are shown and checked. There is no referee: someone about to lose can leave, and that round doesn't count.</p>
+
+  <h2>Games for test ETH</h2>
+  <ol>
+    <li><b>Post.</b> You choose a move and pay a stake plus a 10% deposit. Others see the stake, but only a fingerprint of your move.</li>
+    <li><b>Take.</b> Anyone pays the same stake to claim the seat, then has 30 minutes to send a move.</li>
+    <li><b>Reveal.</b> You reveal your move within 4 or 24 hours, as chosen when posting. The contract checks it against the fingerprint.</li>
+    <li><b>Collect.</b> The winner gets both stakes. After a draw, each player gets their own stake back. The deposit returns to whoever posted.</li>
+  </ol>
+  <p>Whoever misses a deadline loses what they put in to the other player. Nobody can make an exception.</p>
+
+  <h2>Who controls it</h2>
+  <p>Nobody. The contracts have no owner and no admin key, and can only split a pot between the people who paid into it. The code has not been audited by an outside firm.</p>
+  <p>Contract of the game on Base Sepolia: <code>0xbCDE6f56bf3d99ef053FbDDaeCb45403586E5219</code></p>
+
+  <h2>Privacy</h2>
+  <p>No account, no cookies, no tracking. The game talks to public relays and network servers, which see your IP address, as any website does. This page contacts nobody but its own host.</p>
+
+  <p><a href="https://github.com/Gymnott1/open-trade-protocol">Source code and rules</a></p>
+</main>
+</body>
+</html>
