@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src wss://nos.lol wss://relay.primal.net wss://nostr.mom wss://offchain.pub wss://relay.nostr.net; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d191d">
+<meta name="description" content="Rock, paper, scissors against a stranger. Free, no wallet. Test network.">
+<title>Open Trade Protocol</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <strong class="name">Open Trade</strong>
+  <span class="network">Test network</span>
+  <button type="button" class="round" data-act="help" aria-label="Good to know"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v6M12 7.200v.1M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"/></svg></button>
+</header>
+<nav id="tabs" aria-label="Sections"></nav>
+<main>
+  <div id="modes"></div>
+  <p id="notice" role="status"></p>
+  <div id="stage"><noscript><p>This game needs JavaScript.</p></noscript></div>
+  <aside id="side" aria-label="Your games"></aside>
+</main>
+<p id="say" class="hidden" aria-live="polite"></p>
+<dialog id="help" aria-labelledby="help-title"></dialog>
+</body>
+</html>
