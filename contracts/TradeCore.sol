@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+/// What a rulebook needs if its trades may be posted for anyone to take. Both may only be called by TradeCore.
+interface IOpenRulebook {
+    /// Checks the terms of a new offer. Says until when it can be taken, and when the safety exit opens.
+    function onPost(uint256 id, address poster, uint256 paid, uint256 wanted, bytes calldata data)
+        external returns (uint64 takeBy, uint64 expiry);
+    /// Somebody paid for the open seat.
+    function onTake(uint256 id, address taker, bytes calldata data) external;
+}
+
 /// Holds the money for every kind of trade. It knows nothing about shoes or games.
 /// Core rule: a module may only divide a pot among the people who paid into it.
 contract TradeCore {
-    enum State { None, Funding, Active, Closed }
+    enum State { None, Funding, Active, Closed, Posted }
 
     struct Trade {
         address module;      // the rulebook for this trade
         State state;
-        uint64 fundBy;
+        uint64 fundBy;       // for a posted offer: the last second it can be taken
         uint64 expiry;       // safety exit if a rulebook gets stuck
         bool held;           // a dispute is open: expire() must wait for its result
         uint256 pot;
@@ -31,6 +40,8 @@ contract TradeCore {
 
     event Opened(uint256 indexed id, address indexed module, address[] parties, uint256[] amounts);
     event Funded(uint256 indexed id, address indexed party);
+    event Posted(uint256 indexed id, address indexed module, address indexed poster, uint256 paid, uint256 wanted, uint64 takeBy);
+    event Taken(uint256 indexed id, address indexed taker);
     event Offered(uint256 indexed id, address indexed party, uint256[] shares, uint64 validUntil);
     event Held(uint256 indexed id);
     event Closed(uint256 indexed id, uint256[] shares);
@@ -64,11 +75,42 @@ contract TradeCore {
         t.state = State.Active;
     }
 
+    /// Open a trade with one free seat and pay your own part at once. Whoever pays `wanted` first gets the seat.
+    /// Players pay this contract and not the rulebook, so a rulebook never holds money it could keep.
+    function post(address module, uint256 wanted, bytes calldata data) external payable returns (uint256 id) {
+        require(msg.value > 0 && wanted > 0, "zero amount");
+        id = nextId++;
+        (uint64 takeBy, uint64 expiry) = IOpenRulebook(module).onPost(id, msg.sender, msg.value, wanted, data);
+        require(takeBy > block.timestamp && expiry > takeBy, "deadlines");
+        address[] memory parties = new address[](2);
+        uint256[] memory amounts = new uint256[](2);
+        (parties[0], amounts[0], amounts[1]) = (msg.sender, msg.value, wanted);
+        trades[id] = Trade(module, State.Posted, takeBy, expiry, false, msg.value, parties, amounts);
+        funded[id][msg.sender] = true;
+        emit Posted(id, module, msg.sender, msg.value, wanted, takeBy);
+    }
+
+    /// Pay for the free seat. Name the rulebook you expect; `data` lets the rulebook check the terms you saw.
+    function take(uint256 id, address module, bytes calldata data) external payable {
+        Trade storage t = trades[id];
+        require(t.state == State.Posted && block.timestamp <= t.fundBy, "not open");
+        require(t.module == module, "other rulebook");
+        require(t.parties[0] != msg.sender, "own offer");
+        require(msg.value == t.amounts[1], "wrong amount");
+        t.parties[1] = msg.sender;
+        funded[id][msg.sender] = true;
+        t.pot += msg.value;
+        t.state = State.Active;
+        emit Taken(id, msg.sender);
+        IOpenRulebook(module).onTake(id, msg.sender, data);
+    }
+
     /// Not everyone has paid: give the others their money back. Someone who paid may do this at any
     /// time, anyone may after the deadline. Once the last party has paid it is no longer possible.
     function cancel(uint256 id) external {
         Trade storage t = trades[id];
-        require(t.state == State.Funding && (funded[id][msg.sender] || block.timestamp > t.fundBy), "cannot cancel");
+        require(t.state == State.Funding || t.state == State.Posted, "cannot cancel");
+        require(funded[id][msg.sender] || block.timestamp > t.fundBy, "cannot cancel");
         t.state = State.Closed;
         emit Cancelled(id, msg.sender);
         for (uint256 i; i < t.parties.length; i++)

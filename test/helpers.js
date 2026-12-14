@@ -33,6 +33,7 @@ export async function deployWith({ juryWindow = JURY_WINDOW, answerWindow = ANSW
   const signers = await ethers.getSigners();
   const core = await ethers.deployContract("TradeCore");
   const rps = await ethers.deployContract("RockPaperScissors", [core.target]);
+  const board = await ethers.deployContract("OpenRps", [core.target]);
   const jury = await ethers.deployContract("Jury", [stake, deposit, juryWindow, answerWindow]);
   const delivery = await ethers.deployContract("Delivery", [core.target, jury.target, RIDER_WAIT]);
   const jurors = signers.slice(10, 17);
@@ -43,7 +44,7 @@ export async function deployWith({ juryWindow = JURY_WINDOW, answerWindow = ANSW
     signers.push(wallet);
   }
   for (const j of jurors) await jury.connect(j).register({ value: stake });
-  return new World({ signers, core, rps, jury, delivery, jurors, deposit });
+  return new World({ signers, core, rps, board, jury, delivery, jurors, deposit });
 }
 
 export class World {

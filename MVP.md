@@ -97,6 +97,8 @@ sequenceDiagram
 
 **Three or more players: test money only.** Friends can gang up on one honest player. If that player reveals first, a friend can hide a losing move so the other friend wins, which cuts the honest player's chance from 33% to 17% with three players. The contract does not block this yet. Future work: play in pairs, knockout style, with a random bye.
 
+**Open board (two players who never met).** Built and tested on the local chain, not deployed. One player posts a hidden move with a stake and a 10% deposit. Anyone can claim the seat by paying the same stake, then has 5 minutes to send a move. The poster reveals within 4 or 24 hours. Whoever misses a deadline loses everything they put in. Rules, costs and known ways to cheat: [design/open-board.md](design/open-board.md).
+
 ### 4.2 Delivery
 
 | Step | Who | Action |
@@ -262,15 +264,24 @@ The code below is copied from the repository by `npm run docs`, and a test check
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+/// What a rulebook needs if its trades may be posted for anyone to take. Both may only be called by TradeCore.
+interface IOpenRulebook {
+    /// Checks the terms of a new offer. Says until when it can be taken, and when the safety exit opens.
+    function onPost(uint256 id, address poster, uint256 paid, uint256 wanted, bytes calldata data)
+        external returns (uint64 takeBy, uint64 expiry);
+    /// Somebody paid for the open seat.
+    function onTake(uint256 id, address taker, bytes calldata data) external;
+}
+
 /// Holds the money for every kind of trade. It knows nothing about shoes or games.
 /// Core rule: a module may only divide a pot among the people who paid into it.
 contract TradeCore {
-    enum State { None, Funding, Active, Closed }
+    enum State { None, Funding, Active, Closed, Posted }
 
     struct Trade {
         address module;      // the rulebook for this trade
         State state;
-        uint64 fundBy;
+        uint64 fundBy;       // for a posted offer: the last second it can be taken
         uint64 expiry;       // safety exit if a rulebook gets stuck
         bool held;           // a dispute is open: expire() must wait for its result
         uint256 pot;
@@ -292,6 +303,8 @@ contract TradeCore {
 
     event Opened(uint256 indexed id, address indexed module, address[] parties, uint256[] amounts);
     event Funded(uint256 indexed id, address indexed party);
+    event Posted(uint256 indexed id, address indexed module, address indexed poster, uint256 paid, uint256 wanted, uint64 takeBy);
+    event Taken(uint256 indexed id, address indexed taker);
     event Offered(uint256 indexed id, address indexed party, uint256[] shares, uint64 validUntil);
     event Held(uint256 indexed id);
     event Closed(uint256 indexed id, uint256[] shares);
@@ -325,11 +338,42 @@ contract TradeCore {
         t.state = State.Active;
     }
 
+    /// Open a trade with one free seat and pay your own part at once. Whoever pays `wanted` first gets the seat.
+    /// Players pay this contract and not the rulebook, so a rulebook never holds money it could keep.
+    function post(address module, uint256 wanted, bytes calldata data) external payable returns (uint256 id) {
+        require(msg.value > 0 && wanted > 0, "zero amount");
+        id = nextId++;
+        (uint64 takeBy, uint64 expiry) = IOpenRulebook(module).onPost(id, msg.sender, msg.value, wanted, data);
+        require(takeBy > block.timestamp && expiry > takeBy, "deadlines");
+        address[] memory parties = new address[](2);
+        uint256[] memory amounts = new uint256[](2);
+        (parties[0], amounts[0], amounts[1]) = (msg.sender, msg.value, wanted);
+        trades[id] = Trade(module, State.Posted, takeBy, expiry, false, msg.value, parties, amounts);
+        funded[id][msg.sender] = true;
+        emit Posted(id, module, msg.sender, msg.value, wanted, takeBy);
+    }
+
+    /// Pay for the free seat. Name the rulebook you expect; `data` lets the rulebook check the terms you saw.
+    function take(uint256 id, address module, bytes calldata data) external payable {
+        Trade storage t = trades[id];
+        require(t.state == State.Posted && block.timestamp <= t.fundBy, "not open");
+        require(t.module == module, "other rulebook");
+        require(t.parties[0] != msg.sender, "own offer");
+        require(msg.value == t.amounts[1], "wrong amount");
+        t.parties[1] = msg.sender;
+        funded[id][msg.sender] = true;
+        t.pot += msg.value;
+        t.state = State.Active;
+        emit Taken(id, msg.sender);
+        IOpenRulebook(module).onTake(id, msg.sender, data);
+    }
+
     /// Not everyone has paid: give the others their money back. Someone who paid may do this at any
     /// time, anyone may after the deadline. Once the last party has paid it is no longer possible.
     function cancel(uint256 id) external {
         Trade storage t = trades[id];
-        require(t.state == State.Funding && (funded[id][msg.sender] || block.timestamp > t.fundBy), "cannot cancel");
+        require(t.state == State.Funding || t.state == State.Posted, "cannot cancel");
+        require(funded[id][msg.sender] || block.timestamp > t.fundBy, "cannot cancel");
         t.state = State.Closed;
         emit Cancelled(id, msg.sender);
         for (uint256 i; i < t.parties.length; i++)
@@ -570,6 +614,158 @@ contract RockPaperScissors {
         }
         core.settle(id, shares);
         emit Finished(id, winners);
+    }
+}
+```
+
+### contracts/OpenRps.sol
+
+```solidity
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+import "./TradeCore.sol";
+
+/// Rock paper scissors on an open board. Moves: 1 rock, 2 paper, 3 scissors.
+///  1. The poster pays a stake and a 10% deposit and stores a fingerprint of a hidden move.
+///  2. Anyone pays the same stake to claim the seat. The claim shows no move, so the poster learns nothing by seeing it.
+///  3. The taker sends the move within 5 minutes, or the poster gets everything.
+///  4. The poster reveals within the window, or the taker gets everything.
+contract OpenRps is IOpenRulebook {
+    struct Game {
+        address taker;
+        uint32 window;          // seconds the poster has to reveal
+        uint8 move;             // the taker's; 0 until it is sent
+        uint64 due;             // the taker's deadline first, then the poster's
+        uint64 claimedIn;       // block of the claim
+        uint64 postedIn;        // block of the post, where its event can be found
+        bytes32 fingerprint;
+    }
+
+    /// One line of the board.
+    struct Entry {
+        uint256 id;
+        TradeCore.State state;
+        address poster;
+        address taker;
+        uint256 stake;
+        uint32 window;
+        uint64 takeBy;
+        uint8 move;
+        uint64 due;
+        uint64 postedIn;
+        bytes32 fingerprint;
+    }
+
+    uint256 public constant MIN_STAKE = 0.0001 ether;
+    uint256 public constant MOVE_TIME = 5 minutes;
+
+    TradeCore public immutable core;
+    mapping(uint256 => Game) private games;
+    mapping(address => mapping(bytes32 => bool)) public used; // per poster, so nobody can use up another's fingerprint
+
+    /// `label` is any public number. A wallet can use it to work out the secret again.
+    event Challenge(uint256 indexed id, address indexed poster, uint256 stake, uint32 window, bytes32 fingerprint, bytes32 label);
+    event Claimed(uint256 indexed id, address indexed taker, uint64 moveBy);
+    event Moved(uint256 indexed id, uint8 move, uint64 revealBy);
+    event Revealed(uint256 indexed id, uint8 move);
+    event Missed(uint256 indexed id, address who); // this player missed the deadline
+
+    constructor(TradeCore c) { core = c; }
+
+    /// Contains the poster, so a copy is useless to anyone else, and the window, so a claim names the exact terms.
+    function fingerprint(address poster, uint32 window, uint8 move, bytes32 secret) public view returns (bytes32) {
+        return keccak256(abi.encode(address(this), block.chainid, poster, window, move, secret));
+    }
+
+    function onPost(uint256 id, address poster, uint256 paid, uint256 stake, bytes calldata data)
+        external returns (uint64 takeBy, uint64 expiry)
+    {
+        require(msg.sender == address(core), "only core");
+        (uint32 window, bytes32 print, bytes32 label) = abi.decode(data, (uint32, bytes32, bytes32));
+        require(window == 4 hours || window == 24 hours, "4 or 24 hours");
+        require(stake >= MIN_STAKE, "stake too small");
+        require(paid == stake + stake / 10, "stake plus 10% deposit");
+        // The same fingerprint twice would mean the same secret twice: revealing one game gives away the other.
+        require(print != 0 && !used[poster][print], "fingerprint used");
+        used[poster][print] = true;
+        Game storage g = games[id];
+        g.window = window;
+        g.fingerprint = print;
+        g.postedIn = uint64(block.number);
+        takeBy = uint64(block.timestamp + (window == 4 hours ? 4 hours : 7 days));
+        expiry = takeBy + 30 days;
+        emit Challenge(id, poster, stake, window, print, label);
+    }
+
+    function onTake(uint256 id, address taker, bytes calldata data) external {
+        require(msg.sender == address(core), "only core");
+        Game storage g = games[id];
+        require(abi.decode(data, (bytes32)) == g.fingerprint, "not this challenge");
+        g.taker = taker;
+        g.due = uint64(block.timestamp + MOVE_TIME);
+        g.claimedIn = uint64(block.number);
+        emit Claimed(id, taker, g.due);
+    }
+
+    /// The taker's move. Never in the block of the claim: a wallet that sends both together would show
+    /// the move before the seat is taken, and the poster could still cancel.
+    function play(uint256 id, uint8 move) external {
+        Game storage g = games[id];
+        require(msg.sender == g.taker && g.move == 0, "not your move");
+        require(block.number > g.claimedIn, "claim first");
+        require(block.timestamp <= g.due, "too late to move");
+        require(core.isActive(id), "not active");
+        require(move >= 1 && move <= 3, "bad move");
+        g.move = move;
+        g.due = uint64(block.timestamp + g.window);
+        core.clearOffers(id); // the poster now knows the result, so earlier offers to split no longer count
+        emit Moved(id, move, g.due);
+    }
+
+    /// Anyone who knows the secret may send it. It decides nothing: only the true move fits the fingerprint,
+    /// and the money goes to the players.
+    function reveal(uint256 id, uint8 move, bytes32 secret) external {
+        Game storage g = games[id];
+        require(g.move != 0 && core.isActive(id), "nothing to reveal");
+        require(block.timestamp <= g.due, "too late to reveal");
+        require(move >= 1 && move <= 3, "bad move");
+        TradeCore.Trade memory t = core.info(id);
+        require(fingerprint(t.parties[0], g.window, move, secret) == g.fingerprint, "does not fit");
+        uint256 result = (move + 3 - g.move) % 3; // 0 draw, 1 the poster wins, 2 the taker wins
+        uint256 stake = t.amounts[1];
+        emit Revealed(id, move);
+        _split(id, result == 0 ? stake : result == 1 ? 0 : 2 * stake, t.pot);
+    }
+
+    /// Someone missed the deadline: the other player gets everything. Anyone may call.
+    function finish(uint256 id) external {
+        Game storage g = games[id];
+        require(g.taker != address(0) && block.timestamp > g.due, "not yet");
+        require(core.isActive(id), "not active");
+        TradeCore.Trade memory t = core.info(id);
+        emit Missed(id, g.move == 0 ? g.taker : t.parties[0]);
+        _split(id, g.move == 0 ? 0 : t.pot, t.pot);
+    }
+
+    function game(uint256 id) external view returns (Game memory) { return games[id]; }
+
+    /// The newest challenges with a number below `before` (0: from the top), at most `count`. Free to read, no server needed.
+    function page(uint256 before, uint256 count) external view returns (Entry[] memory list) {
+        list = new Entry[](count);
+        uint256 found;
+        for (uint256 id = before == 0 ? core.nextId() : before; id > 1 && found < count; ) {
+            Game storage g = games[--id];
+            if (g.fingerprint == 0) continue; // another kind of trade
+            TradeCore.Trade memory t = core.info(id);
+            list[found++] = Entry(id, t.state, t.parties[0], t.parties[1], t.amounts[1], g.window, t.fundBy, g.move, g.due, g.postedIn, g.fingerprint);
+        }
+        assembly { mstore(list, found) }
+    }
+
+    function _split(uint256 id, uint256 toTaker, uint256 pot) private {
+        uint256[] memory shares = new uint256[](2);
+        (shares[0], shares[1]) = (pot - toTaker, toTaker);
+        core.settle(id, shares);
     }
 }
 ```
