@@ -340,6 +340,8 @@ dialog form { display: grid; }
 @media (max-width: 699px) { .scope { font-size: .75rem; } .below .button { padding: 0 .8rem; } .below .pager { gap: .1rem; } }
 @media (max-width: 699px) and (max-height: 699px) { .board { gap: .4rem; } .mark { width: 6.5rem; } }
 @media (max-height: 699px) { .hollow { gap: .6rem; } .hollow .mark, .hollow .disc > div { width: 5rem; } }
+/* The Posted screen has four buttons, and a failed signature has a long text beside the board: smaller pictures make room. */
+@media (max-height: 699px) { :is(#stage, #side) .stage:has([data-act="remind"]) { gap: .55rem; } :is(#stage, #side) .stage:has([data-act="remind"]) .disc > div { width: 4.4rem; } #side .mark.bad { width: 5.5rem; } }
 @media (max-height: 739px) { .form { gap: .45rem; } .form .small { line-height: 1.35; } }
 /* Short screens: labels move beside their buttons, and pictures that only decorate go. */
 @media (max-height: 699px) {
