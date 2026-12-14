@@ -7,6 +7,7 @@ import { Money } from "../web/js/money.js";
 import * as show from "../web/js/money-screens.js";
 import { MoneyView } from "../web/js/money-view.js";
 import { reminders } from "../web/js/reminder.js";
+import { metamaskLink } from "../web/js/wallet.js";
 
 process.env.TZ = "America/New_York"; // a place that changes its clocks
 const H = 3600, NOW = 1_800_000_000, ME = `0x${"a7".repeat(20)}`, BOARD = `0x${"b2".repeat(20)}`;
@@ -91,5 +92,33 @@ describe("Reminders", () => {
     assert.deepEqual([name, type], ["open-trade-reminders-12.ics", "text/calendar"]);
     assert.doesNotMatch(file, /rock|paper|scissors|5e5e|0xa7a7/i);
     assert.match(text(view.panel().html), /data-act="remind">Saved, now open it</);
+  });
+});
+
+describe("No wallet found", () => {
+  const AT = { host: "gymnott1.github.io", pathname: "/open-trade-protocol/", search: "?x=1", hash: "#join=secret" };
+  const device = (userAgent, coarse = false) => ({ location: AT, navigator: { userAgent }, matchMedia: () => ({ matches: coarse }) });
+  const LINK = "https://link.metamask.io/dapp/gymnott1.github.io/open-trade-protocol/";
+
+  it("on a phone or tablet there is a link that opens this site in MetaMask, without the rest of the address", () => {
+    assert.equal(metamaskLink(device("Mozilla/5.0 (Linux; Android 14; K) Mobile")), LINK);
+    assert.equal(metamaskLink(device("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)")), LINK);
+    assert.equal(metamaskLink(device("Mozilla/5.0 (X11; Linux x86_64)", true)), LINK, "a phone that asks for the desktop site");
+    assert.equal(metamaskLink(device("Mozilla/5.0 (X11; Linux x86_64)")), null);
+  });
+
+  it("the window offers MetaMask first on a phone, names other wallets, and always offers free play", () => {
+    const phone = show.wallets.none({ dapp: LINK }), desktop = show.wallets.none({ dapp: null });
+    assert.match(phone, /<a class="button strong" href="https:\/\/link\.metamask\.io\/dapp\/gymnott1\.github\.io\/open-trade-protocol\/"[^>]*>Open in MetaMask<\/a>/);
+    assert.match(phone, /open this page in your wallet app's browser/i);
+    assert.doesNotMatch(desktop, /Open in MetaMask|wallet app/);
+    for (const html of [phone, desktop]) { assert.match(html, /data-act="play-free"[^>]*>Play free</); assert.match(html, /data-act="ask-again"/); }
+  });
+
+  it("the page passes the link on when it finds no wallet", () => {
+    const { view } = page();
+    view.wallets.dapp = LINK;
+    view.choose();
+    assert.match(view.dialog().html, /Open in MetaMask/);
   });
 });

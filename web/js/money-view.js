@@ -149,7 +149,7 @@ export class MoneyView {
     const { asking: a } = this;
     if (!a) return null;
     const more = this.wallets.list().length > 1;
-    return { key: `${a.step} ${a.why ?? ""}`, html: show.wallets[a.step]({ ...a, reported: this.reported, name: a.wallet?.name, slow: a.since && this.slow(a.since), network: this.deployment.name, more, names: this.names ?? [], now: this.money.provider ? this.names?.indexOf(this.wallet?.name) : -1 }) };
+    return { key: `${a.step} ${a.why ?? ""}`, html: show.wallets[a.step]({ ...a, reported: this.reported, dapp: this.wallets.dapp, name: a.wallet?.name, slow: a.since && this.slow(a.since), network: this.deployment.name, more, names: this.names ?? [], now: this.money.provider ? this.names?.indexOf(this.wallet?.name) : -1 }) };
   }
 
   /** Runs `next` once a wallet on the right network is connected. If that took longer than a second, the player was asked something, and `next` runs only if it asks the wallet nothing:

@@ -30,7 +30,7 @@ const CHECK = `(() => {
     if (e.getBoundingClientRect().height > 45) bad.push("a row of two lines: " + name(e));
   }
   const tabs = document.querySelector("nav").getBoundingClientRect();
-  if (inside === document.body) for (const e of document.querySelectorAll("#stage button, #stage p, #side li, #side p")) {
+  if (inside === document.body) for (const e of document.querySelectorAll("#stage button, #stage p, #stage dd, #stage dt, #side li, #side p")) {
     const r = e.getBoundingClientRect();
     if (shown(e) && r.bottom > tabs.top + 1 && r.top < tabs.bottom - 1 && r.right > tabs.left && r.left < tabs.right) bad.push("under the tabs: " + name(e));
   }

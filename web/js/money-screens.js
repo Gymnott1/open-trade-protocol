@@ -221,7 +221,8 @@ const asked = (title, text, ...buttons) => `<h2 tabindex="-1">${title}</h2><p>${
 const cancel = button("close-ask", "Cancel");
 const another = (more) => (more ? button("change-wallet", "Another wallet") : "");
 export const wallets = {
-  none: ({ reported }) => asked("No wallet found", "Test money needs a browser with a wallet. Free games don't.", button("ask-again", "Look again", "strong"), button("close-ask", "Close"), diagnostics(reported)),
+  none: ({ reported, dapp }) => asked("No wallet found", dapp ? "Test money needs a wallet. Other wallets: open this page in your wallet app's browser." : "Test money needs a browser with a wallet. Free games don't.",
+    dapp ? `<a class="button strong" href="${esc(dapp)}" rel="noreferrer">Open in MetaMask</a>` : "", button("ask-again", "Look again", dapp ? "" : "strong"), button("play-free", "Play free"), button("close-ask", "Close"), diagnostics(reported)),
   choose: ({ names, now }) => `${asked("Which wallet?", "This page asks only the one you choose.")}<div class="choices">${names.slice(0, 6).map((n, i) => `<button type="button" class="button" data-act="wallet" data-value="${i}">${ICONS.wallet}<span>${esc(n)}</span>${i === now ? "<small>in use</small>" : ""}</button>`).join("")}</div>${actions(cancel)}`,
   open: ({ name, slow, more, again }) => `${asked(`Open ${esc(name)}`, again ? "The network is new there, so it asks once more. Choose the account you want to play with." : "It asks if this page may see your address. Choose the account you want to play with.")}${hint(slow)}${actions(slow ? button("ask-again", "Ask again", "strong") : "", another(more), cancel)}`,
   network: ({ name, slow, network }) => `${asked("Allow the test network", `${esc(name)} asks to add or use ${esc(network)}. Say yes. Other networks don't work here.`)}${hint(slow)}${actions(slow ? button("ask-again", "Ask again", "strong") : "", cancel)}`,

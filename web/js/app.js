@@ -296,6 +296,7 @@ const ACTS = {
   tab: ({ tab }) => { view.tab = tab; view.voteMore = false; game.setOpen(here()); },
   mode: ({ mode }) => { view.mode = mode; },
   free: () => { view.mode = "free"; },
+  "play-free": () => { moneyActs["close-ask"](); Object.assign(view, { tab: "play", mode: "free" }); game.setOpen(true); },
   find: () => game.find(),
   invite: () => { view.copied = false; game.inviteFriend(); },
   stop: () => { dropLink(); game.leave(); },

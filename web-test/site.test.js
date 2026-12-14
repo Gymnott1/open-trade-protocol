@@ -98,6 +98,15 @@ describe("The website", () => {
     assert.ok(screens >= 172 && checked >= 2924, `${screens} ${checked}`);
   });
 
+  it("a phone with its browser bars showing still sees every live number, and the window about wallets", async () => {
+    const sizes = [[360, 640], [360, 560], [360, 512], [360, 480], [375, 553], [390, 664], [412, 730], [430, 740]];
+    for (const only of ["free-home", "wallet-none"]) {
+      const { screens, problems } = await shots({ only, sizes: sizes.filter(([, h]) => only === "free-home" || h > 500), log: () => {} });
+      assert.deepEqual(problems, []);
+      assert.ok(screens >= (only === "free-home" ? 6 : 2), `${only} ${screens}`);
+    }
+  });
+
   it("text of twice the size, or a smaller window, scrolls down but never sideways", async () => {
     const site = await serve({ extra: { "/gallery/": path.join(import.meta.dirname, "gallery") } });
     const p = await chrome();

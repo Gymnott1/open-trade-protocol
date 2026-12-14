@@ -5,6 +5,7 @@ export class Wallets {
   constructor(page = globalThis) {
     this.page = page;
     this.found = [];
+    this.dapp = metamaskLink(page);
     page.addEventListener("eip6963:announceProvider", ({ detail }) => {
       if (!detail?.provider?.request || this.found.some((w) => w.provider === detail.provider)) return; // wallets announce themselves again and again
       const id = String(detail.info?.rdns ?? "wallet"), same = this.found.filter((w) => w.id.split("#")[0] === id).length;
@@ -19,6 +20,13 @@ export class Wallets {
     this.look();
     return this.found.length ? this.found : this.page.ethereum?.request ? [{ id: "old", name: "Browser wallet", provider: this.page.ethereum }] : [];
   }
+}
+
+/** On a phone an ordinary browser has no wallet. This link opens the page inside MetaMask's own browser instead. null: not a phone or tablet.
+ *  It leaves out what follows "?" and "#", because an invite link keeps its secret there. */
+export function metamaskLink({ navigator, location, matchMedia } = globalThis) {
+  const phone = /Android|iPhone|iPad|iPod/i.test(navigator?.userAgent ?? "") || matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+  return phone && location ? `https://link.metamask.io/dapp/${location.host}${location.pathname}` : null;
 }
 
 export const because = (why) => Object.assign(new Error(why), { why });
