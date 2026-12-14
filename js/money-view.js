@@ -3,11 +3,13 @@ import { STATE } from "./chain.js";
 import { MOVE_NAMES, readAmount, readStake, reason, shares, URGENT } from "./money.js";
 import * as show from "./money-screens.js";
 import { randomHex } from "./protocol.js";
+import { reminders } from "./reminder.js";
 import { ask, listen, report } from "./diagnostics.js";
 import { answer, because, chooseAfresh, useNetwork } from "./wallet.js";
 
 const GAME_JOBS = ["claim", "move", "reveal", "finish", "cancel"];
 const NO_FILTER = { from: "", to: "", left: "", poster: "" };
+/** The browser's secure randomness. One of 256 values is thrown away, because 256 can't be divided by 3. */
 const randomMove = () => { let n; do { [n] = crypto.getRandomValues(new Uint8Array(1)); } while (n > 254); return MOVE_NAMES[1 + (n % 3)]; };
 
 export class MoneyView {
@@ -20,7 +22,7 @@ export class MoneyView {
   }
 
   open(at, more = {}) {
-    Object.assign(this, { at, copied: false, reported: false, checking: false }, more);
+    Object.assign(this, { at, copied: false, reported: false, reminded: false, checking: false }, more);
     this.changed();
   }
 
@@ -60,7 +62,7 @@ export class MoneyView {
     const got = shares(raw);
     const left = (g.until ?? Infinity) - money.chain.now();
     return { ...g, is: g.is === "reveal" && !money.hidden(g) ? "lost" : g.is, hand, theirs: (own ? MOVE_NAMES[g.move] : MOVE_NAMES[g.shown]) ?? null, credit: money.credit, pot: 2n * g.stake + g.stake / 10n,
-      mineBack: got ? (own ? got.poster : got.taker) : 0n, until: g.until && this.local(g.until), near: left < (g.is === "move" ? 300 : 3600), code: money.backup?.kind === "code" && own };
+      mineBack: got ? (own ? got.poster : got.taker) : 0n, until: g.until && this.local(g.until), near: left < (g.is === "move" ? 300 : 3600), code: money.backup?.kind === "code" && own, reminded: this.reminded };
   }
 
   /** The screen beside or over the board, or null when there is none. */
@@ -366,6 +368,11 @@ export class MoneyView {
       "send-move": () => { const move = this.chosen[this.id]; if (move) return step(() => money.play(this.id, move))(); },
       reveal: step((g) => money.reveal(g)),
       finish: step((g) => money.finish(g.id)),
+      remind: () => {
+        const { id, window, takeBy } = this.raw(), { chainId, board } = money.chain, at = globalThis.location;
+        this.reminded = this.save(`open-trade-reminders-${id}.ics`, reminders({ id, window, takeBy: this.local(takeBy), now: Math.floor(money.chain.clock()), chainId, board, url: at ? at.origin + at.pathname : "" }), "text/calendar");
+        if (this.reminded) this.say("Saved. Open the file to add the reminders to your calendar.");
+      },
       cancel: step((g) => money.cancel(g.id)),
       collect: () => this.withWallet(() => { this.open("job", { key: "collect" }); return money.collect(); }),
       recheck: async () => { const { what, amount, steps } = this.poor; if (await this.check(amount, what, steps)) { if (what === "post") return this.post(); this.open("take"); } },
