@@ -117,7 +117,7 @@ export const form = ({ move, stake, other, window, checking, wei, why, fees = 0n
     : chips("Stake", STAKES.map((x) => [x, x]), stake, "stake").replace("</div>", '<button type="button" data-act="other-stake" aria-pressed="false">Other</button></div>')}</div>
   <div class="field"><span>Time to reveal</span>${chips("Time to reveal", [[14400, "4 hours"], [86400, "24 hours"]], window, "window")}</div>
   ${says}
-  ${actions(checking ? button("none", "Checking your balance…", "strong off") : move && !why ? button("send-post", `Post ${NAMES[move].toLowerCase()}`, "strong") : button("none", move ? "Choose a stake" : "Choose a move", "strong off"), button("random", "Choose for me"), button("board", "Back"))}`); };
+  ${actions(checking ? button("none", "Checking your balance…", "strong off") : move && !why ? button("send-post", `Post ${NAMES[move].toLowerCase()}`, "strong") : move ? button("none", "Choose a stake", "strong off") : button("random", "Choose for me", "strong"), move ? button("random", "Choose for me") : "", button("board", "Back"))}`); };
 
 const NUDGE = "Nothing opened? Your wallet may be locked. Click its icon at the top of your browser.";
 const SILENT = "It may be locked, or its window is hidden. Click its icon at the top of your browser, then try again.";
@@ -161,7 +161,7 @@ export const take = ({ game, games = 0, until, checking }) => `${words(`Claim it
 
 export const move = ({ until, stake, chosen, near }) => `${alarm(until, near)}
   ${words("Send your move", `You claimed it. If no move arrives in time, you lose ${eth(stake)}.`)}${pick(chosen)}
-  ${actions(button(chosen ? "send-move" : "none", chosen ? `Send ${NAMES[chosen].toLowerCase()}` : "Choose a move", chosen ? "strong" : "strong off"), button("random", "Choose for me"))}`;
+  ${actions(...(chosen ? [button("send-move", `Send ${NAMES[chosen].toLowerCase()}`, "strong"), button("random", "Choose for me")] : [button("random", "Choose for me", "strong")]))}`;
 
 export const poor = ({ need, have, what, address, copied }) => `${mark("wallet", "bad")}${words("Not enough test ETH", `You need ${eth(need)}: ${
   what === "claim" ? "the stake, and the fees for both steps" : "stake, deposit, and the fees for posting and revealing"}. You have ${eth(have)}. Nothing was sent.`)}
@@ -237,7 +237,7 @@ const ended = (g, kind, title, text) => `${duel(disc(g.hand, `me open ${kind ===
   ${words(title, text)}${actions(g.credit > 0n ? button("collect", `Collect ${eth(g.credit)}`, "strong") : button("post", "Post a move", "strong"), button("board", "Back to the board"), explorer(g.link))}`;
 const GAME = {
   open: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Open"))}${words("Posted", g.code ? "Anyone can take it. Come back to reveal, and keep your backup code." : `Anyone can take it. Come back to reveal: you get ${hours(g.window)} after their move.`)}
-    ${actions(button("board", "Back to the board", "strong"), button("cancel", "Cancel and refund"), g.code ? button("show-code", "Backup code") : "")}`,
+    ${actions(button("board", "Back to the board", "strong"), button("remind", g.reminded ? "Saved, now open it" : "Add reminders"), button("cancel", "Cancel and refund"), g.code ? button("show-code", "Backup code") : "")}`,
   unwanted: (g) => `${disc(g.hand, "quiet")}${words("Nobody took it", `Get your ${eth(g.stake * 11n / 10n)} back.`)}${actions(button("cancel", "Get it back", "strong"), button("board", "Back"))}`,
   claimed: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Them"))}${words("Someone claimed it", `They have ${clock(g.until, true)} to choose. If they don't, you get ${eth(g.pot)}.`)}${actions(button("board", "Back to the board"), explorer(g.link))}`,
   reveal: (g) => `${alarm(g.until, g.near, true)}${words("Reveal now", `They played ${g.theirs}. Reveal in time, or they get your stake and your deposit.`)}

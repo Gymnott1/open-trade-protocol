@@ -166,6 +166,11 @@ Then look at **Stats** and **Leaderboard**: one more finished game, and both wal
 - Press an order (**Newest**, **Time left**, **Stake**, **Games**) to sort, and press it again to turn it around. The button beside them opens the filter. The line under the list says whether all challenges are loaded.
 - **Other**, beside the stakes, takes any amount from 0.0001. The page says what you pay, what to keep for fees, and what you have.
 
+**Choose for me, and reminders**
+
+- **Choose for me** picks your move at random. Bots read old games from the chain and win against habits, but not against chance.
+- After posting, **Add reminders** saves a calendar file. Open it to add the times at which to check your challenge: 9 and 21 o'clock for 24 hours to reveal, every 2 hours for 4 hours. It works without a server, so it can't know whether someone played. Delete the entries once the game is over.
+
 **Another wallet or account**
 
 - **Change**, beside your address under "My challenges", lets you choose another wallet.

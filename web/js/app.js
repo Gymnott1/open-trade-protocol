@@ -278,8 +278,8 @@ async function toClipboard(text) {
   const value = text ?? input.value;
   try { await navigator.clipboard.writeText(value); return true; } catch { if (input?.value !== value) return false; input.select(); return document.execCommand("copy"); }
 }
-function saveFile(name, text) {
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "text/plain" })), download: name });
+function saveFile(name, text, type = "text/plain") {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type })), download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   return true;
