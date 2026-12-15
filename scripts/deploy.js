@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Deploys all the contracts and records them in deployments/<chain id>.json.
 // Local chain by default; --testnet uses Base Sepolia and the wallet in .env.
 import { ethers } from "ethers";

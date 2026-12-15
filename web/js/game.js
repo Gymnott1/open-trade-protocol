@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Free play: finding an opponent and playing, with no referee. Knows nothing about the screen or the network:
 // it gets a clock, a place to send messages and a place to save. Call `receive` for every genuine message and `tick` twice a second.
 import { MOVES, commitment, compare, gameId, inviteProof, newKey, publicKey, randomHex } from "./protocol.js";

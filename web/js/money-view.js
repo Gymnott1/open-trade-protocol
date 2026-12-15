@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Which test-money screen is shown, and what its buttons do. The engine (money.js) knows the games, the screens only draw.
 import { STATE } from "./chain.js";
 import { MOVE_NAMES, readAmount, readStake, reason, shares, URGENT } from "./money.js";

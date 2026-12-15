@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Contributing
 
 Test money only. Nothing here is audited.

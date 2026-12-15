@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Reminders to look at a posted challenge, as a calendar file. Nobody can warn a player while the page is closed: there is no server.
 const H = 3600, LATE_MOVE = 1800; // a taker has half an hour to move
 

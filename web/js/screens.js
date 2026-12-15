@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // What the player sees. Every function turns plain data into HTML and does nothing else, so tests can show any state.
 import { HANDS } from "./icons.js";
 

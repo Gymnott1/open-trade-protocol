@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. */
 /* Colours and shapes follow design/modern-ui.html. */
 @font-face { font-family: Inter; src: url(fonts/Inter.woff2) format("woff2"); font-weight: 400 800; font-display: swap; }
 :root {
@@ -364,3 +365,4 @@ dialog form { display: grid; }
 .plain a:not(.button) { color: var(--accent); text-underline-offset: 3px; } .plain .button { min-width: 10rem; }
 .plain code { font-size: .88em; color: var(--muted); }
 @media (scripting: none) { #tabs, header .round { display: none; } }
+/* otp-brnvcoriejptre */

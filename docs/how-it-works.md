@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # How it works
 
 Amounts use a stake **S**. The poster pays S plus a deposit of 10%, so a pot is 2.1 S.

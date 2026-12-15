@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Writes the files other software loads: abi/*.json from the compiled contracts and deployments.json from deployments/. With --check it only compares.
 import fs from "node:fs";
 import path from "node:path";

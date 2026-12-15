@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Build a rulebook
 
 A rulebook is one contract with the rules of one kind of trade. `TradeCore` holds the money, so your contract never touches it.

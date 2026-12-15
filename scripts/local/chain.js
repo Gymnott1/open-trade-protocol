@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // A test chain on this computer with the open board on it. A block every 2 seconds, as on Base Sepolia, so waiting feels real.
 import { ethers } from "ethers";
 import { network } from "hardhat";

@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Architecture
 
 There is no server of ours. The website is a set of files. Money and rules live in contracts on a public chain.

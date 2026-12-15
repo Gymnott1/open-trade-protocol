@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Test money: challenges on the chain, seen from one player. Knows nothing about the screen.
 // The chain is the only truth. What is saved here is the hidden move, and which transactions are on their way.
 import { Chain, DAY, GAS, HOURS4, MIN_STAKE, MISSED, STATE, hashText, hex } from "./chain.js";
@@ -605,3 +606,4 @@ export function reason(e) {
   return "other";
 }
 export { DAY, HOURS4, STATE };
+// otp-pqnaqc6q0zwnf5

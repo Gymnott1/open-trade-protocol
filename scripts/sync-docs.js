@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Copies the code blocks in the MVP.md appendix from the repository. With --check it only compares.
 import fs from "node:fs";
 import path from "node:path";

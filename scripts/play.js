@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Rock paper scissors from the command line. Run without arguments for help.
 import { parseArgs } from "node:util";
 import { ethers } from "ethers";

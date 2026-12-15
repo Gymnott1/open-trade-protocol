@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Publishes the source code of the Base Sepolia contracts on Blockscout and Sourcify. No account needed.
 import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";

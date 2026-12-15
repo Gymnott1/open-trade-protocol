@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Fixed list. The site never connects to a relay named by another player, because that would show them your IP address.
 // index.html repeats this list in its content security policy; a test compares the two.
 export const RELAYS = [

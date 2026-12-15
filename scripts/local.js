@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // npm run local: the website with its own test chain and its own relay, all on this computer. Nothing is sent anywhere else.
 import { createServer } from "node:net";
 import path from "node:path";

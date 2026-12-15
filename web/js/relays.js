@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Talks to several relays at once. Every message goes to all of them, so a game goes on while the players share one.
 import { KIND, LOBBY, MAX_AGE, isGenuine, read, sign } from "./protocol.js";
 

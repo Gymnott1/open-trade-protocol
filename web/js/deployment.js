@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Where the contracts are: testnet-v2 on Base Sepolia, a test network. The same addresses as in deployments/84532.json; a test compares them.
 // The page asks the first server in `rpcs`, and the next one if it fails. index.html repeats these in its content security policy.
 // null would mean: not deployed, so test money, stats, ranking and vote stay closed. `npm run local` answers with the chain on your own computer instead.

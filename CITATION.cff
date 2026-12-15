@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this in research or a product, please cite it as below."
+title: "Open Trade Protocol"
+authors:
+  - name: "Open Trade Protocol contributors"
+license: MIT
+repository-code: "https://github.com/Gymnott1/open-trade-protocol"
+url: "https://gymnott1.github.io/open-trade-protocol/"
+type: software
+date-released: "2026-12-15"
+abstract: "Contracts and a website for trades between people who don't trust each other: a pot can only be split among the people who paid into it. Test network only."

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Shows the website on this computer only: npm run web. It does what a plain file host does, nothing more.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";

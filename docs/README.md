@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Open Trade Protocol: documentation
 
 Two people who don't trust each other lock money in a contract. A rulebook decides who gets it. Nobody owns the contracts, and nobody can change them.

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // What players send each other: signed Nostr events that relays pass on and do not keep.
 import { bytesToHex, schnorr, sha256 } from "../vendor/noble.js";
 

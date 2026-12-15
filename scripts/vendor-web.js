@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Copies the few library functions the website needs into web/vendor, so the site loads nothing from other places.
 import { buildSync } from "esbuild";
 import fs from "node:fs";

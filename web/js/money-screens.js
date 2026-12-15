@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // The test-money screens, and the tabs for stats, ranking and vote. Plain data in, HTML out, so tests can show any state.
 import { HANDS, ICONS, medal } from "./icons.js";
 import { NAMES, actions, button, clock, disc, duel, esc, words } from "./screens.js";

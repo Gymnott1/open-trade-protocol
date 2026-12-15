@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Finds browser wallets (EIP-6963, and the older window.ethereum) and talks to the one the player picks.
 import { ask } from "./diagnostics.js";
 

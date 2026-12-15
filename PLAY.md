@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Play rock paper scissors on Base Sepolia
 
 Base Sepolia is a public test network. Its ETH is free and has no value. Never use a wallet that holds real money.

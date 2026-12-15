@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Joins the games, the relays, the chain and the screen.
 import { Chain } from "./chain.js";
 import { RELAYS, relaysFor } from "./config.js";
@@ -372,3 +373,4 @@ document.addEventListener("visibilitychange", () => {
 });
 
 start();
+// otp-qv8lintm9choum

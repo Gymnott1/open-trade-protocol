@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Free votes: signed notes that public relays keep. One per key, but anyone can make more keys, so the count proves little.
 import { bytesToHex, schnorr, sha256 } from "../vendor/noble.js";
 

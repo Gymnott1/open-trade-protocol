@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // A test wallet that exists only with `npm run local`. The chain on your computer holds the keys of its test players; none of them is real.
 // The website does not know it is special: it finds it the way it finds any wallet.
 import { players, rpc } from "/local/setup.js";

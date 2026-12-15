@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Our own drawings. Every finger is a thick line with a thin gap around it, so the hands read well at any size.
 const finger = (d, w = 9) => `<path class="gap" stroke-width="${w + 4}" d="${d}"/><path stroke-width="${w}" d="${d}"/>`;
 const hand = (body) => `<svg class="hand" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${body}</svg>`;

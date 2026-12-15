@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Plays one full game of the open board on Base Sepolia, between your wallet (poster) and the test wallet in .player2/ (taker).
 // It uses the website's own code for everything a player does, and continues a game that was interrupted.
 import { spawnSync } from "node:child_process";

@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Wallets
 
 **"Tested" means a full game was really played with that wallet.** Everything else says "not tested", even if it should work. Last changed on 15 December 2026.

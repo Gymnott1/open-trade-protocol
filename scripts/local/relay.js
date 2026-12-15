@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // A small Nostr relay on this computer, for tests and `npm run local`. `rule(event)` may return false (drop), or a number (delay in ms).
 import { WebSocketServer } from "ws";
 

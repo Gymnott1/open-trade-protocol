@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Reads the test network through its own connection, so the site does not have to believe the player's wallet.
 import { AbiCoder, encodeRlp, keccak256 } from "../vendor/eth.js";
 import { ask } from "./diagnostics.js";

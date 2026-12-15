@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Makes a new test-only wallet in .env, or shows the address of the one already there. Never prints the key.
 import fs from "node:fs";
 import { ethers } from "ethers";

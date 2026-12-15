@@ -1,3 +1,4 @@
+<!-- Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE. -->
 # Integrate
 
 For wallets, exchanges and apps that want to offer the open board: rock paper scissors for test ETH, between strangers.

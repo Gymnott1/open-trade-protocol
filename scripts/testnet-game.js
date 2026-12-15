@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Plays one full game on Base Sepolia between your wallet and a second test wallet kept in .player2/.
 // Every step runs scripts/play.js, exactly as two people on two computers would.
 import { spawnSync } from "node:child_process";

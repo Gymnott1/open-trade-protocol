@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // What passed between this page and the wallets, for finding a fault. Kept in memory only, and it leaves this page only when the player presses "Copy diagnostics".
 // Never in it: signatures, signed texts, transaction data, moves, backup codes.
 const KEPT = 30;
