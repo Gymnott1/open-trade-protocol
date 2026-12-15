@@ -46,9 +46,9 @@ async function player({ money = "1", store = memory(), fetch } = {}) {
   const key = ethers.Wallet.createRandom().connect(local.rpc);
   await local.rpc.send("hardhat_setBalance", [key.address, ethers.toQuantity(E(money))]);
   const p = { address: key.address.toLowerCase(), wallet: new Wallet(key), store, time: 0 };
-  p.open = async (connected = true) => {
+  p.open = async (connected = true, more = {}) => {
     const chain = new Chain({ ...local.deployment, clock: () => Date.now() / 1000 + p.time, ...(fetch ? { fetch } : {}) });
-    p.m = new Money({ chain, store, pause: async () => {} });
+    p.m = Object.assign(new Money({ chain, store, pause: async () => {} }), more);
     if (connected) await p.m.use(key.address, p.wallet, "test");
     await p.m.readBoard();
     await p.m.look();
@@ -478,6 +478,30 @@ describe("Test money without a screen", () => {
       await c.m.claim(game(c, z));
       assert.equal(c.m.jobs.get(`claim:${z}`).why, "withdrawn");
       assert.ok(await local.rpc.getBalance(c.address) > E("0.99"));
+    });
+
+    it("burying: newer challenges, more than the site reads, don't hide a running game from the browser that posted or claimed it", async () => {
+      const [a, b, flood] = [await player(), await player(), await player({ money: "10" })];
+      const id = await post(a, "rock");
+      await claim(b, id);
+      const chain = flood.m.chain;
+      for (let i = 0; i < 110; i++) { // the site reads 5,000; here it is told to read 100, so 110 newer ones bury the game
+        const { gas, ...t } = chain.post(S, WINDOW, ethers.hexlify(ethers.randomBytes(32)), ethers.ZeroHash);
+        await flood.wallet.signer.sendTransaction({ ...t, gasLimit: gas, nonce: i });
+      }
+      const few = { most: 100 };
+      await b.open(true, few);
+      assert.equal(is(b, id), "move", "the taker still sees the 30 minutes");
+      await b.m.play(id, "paper");
+      await a.open(true, few);
+      assert.equal(is(a, id), "reveal", "the poster still sees the reveal");
+      await a.m.reveal(game(a, id));
+      await a.m.look();
+      assert.deepEqual(JSON.parse(a.store.get("money")).running, [], "a finished game is forgotten");
+      const elsewhere = await player();
+      elsewhere.store.set("money", JSON.stringify({ me: a.address, known: [a.address] })); // the same wallet, in a browser that never played
+      await elsewhere.open(false, few);
+      assert.equal(elsewhere.m.games.has(id), false, "KNOWN GAP: on another device the buried game stays hidden");
     });
 
     it("reads 230 challenges in pages, and numbers add up", async () => {

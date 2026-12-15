@@ -70,7 +70,7 @@ export class Money {
     Object.assign(this, { chain, store, changed, pause, most: MOST, me: null, provider: null, problem: null, loaded: false, complete: false });
     Object.assign(this, { games: new Map(), jobs: new Map(), balance: null, credit: 0n, price: 0n, poll: null, boardAt: 0, oldest: 0, running: false, asked: false });
     this.patience = { quick: 2, window: 120 }; // seconds to wait for a wallet: for a fact, and for a decision of the player
-    this.saved = { moves: {}, keys: {}, jobs: [], me: null, wallet: null, known: [], ...this.kept() };
+    this.saved = { moves: {}, keys: {}, jobs: [], me: null, wallet: null, known: [], running: [], ...this.kept() };
     this.saved.jobs.forEach((j) => this.jobs.set(j.key, j));
     this.me = this.saved.me;
   }
@@ -79,13 +79,24 @@ export class Money {
 
   /** Another tab may have saved a hidden move or a backup since this one was opened. Losing those loses money. */
   merge() {
-    const { moves, keys, known } = this.kept();
+    const { moves, keys, known, running } = this.kept();
     this.saved.moves = { ...moves, ...this.saved.moves };
     for (const [who, entry] of Object.entries(keys ?? {})) {
       const mine = this.saved.keys[who];
       if (!mine || entry.safe !== false) this.saved.keys[who] = { ...entry, safe: entry.safe ?? (mine?.key === entry.key ? mine.safe : undefined) };
     }
     this.saved.known = [...new Set([...this.saved.known, ...(known ?? [])])].slice(-5);
+    this.saved.running = [...new Set([...this.saved.running, ...(running ?? []).filter((id) => this.games.get(id)?.state !== STATE.CLOSED)])].slice(-60);
+  }
+
+  /** The numbers of my running games are kept on this device, and asked for one by one. So no number of newer challenges can push them out of sight. */
+  remember() {
+    const own = (g) => [g.poster, g.taker].some((p) => p && this.accounts().includes(p));
+    const running = [...new Set([...this.saved.running, ...[...this.games.values()].filter(own).map((g) => g.id)])]
+      .filter((id) => { const g = this.games.get(id); return !g || (own(g) && g.state !== STATE.CLOSED); }).slice(-60);
+    if (running.join() === this.saved.running.join()) return;
+    this.saved.running = running;
+    this.keep();
   }
 
   keep() {
@@ -114,7 +125,7 @@ export class Money {
   async look() {
     const { chain, me } = this;
     const running = [...this.games.values()].filter((g) => g.state !== STATE.CLOSED && [g.poster, g.taker].some((p) => p && this.accounts().includes(p))).map((g) => g.id);
-    const ids = [...new Set([...running, ...[...this.jobs.values()].map((j) => j.id).filter(Boolean)])].slice(-60);
+    const ids = [...new Set([...running, ...this.saved.running, ...[...this.jobs.values()].map((j) => j.id).filter(Boolean)])].slice(-60);
     const jobs = [...this.jobs.values()].filter((j) => j.hash);
     const questions = [["eth_getBlockByNumber", "latest", false], ["eth_gasPrice"],
       ...(me ? [["eth_getBalance", me, "latest"], chain.view(chain.core, "balances(address)", me), chain.view(chain.poll, "voted(address)", me)] : []),
@@ -134,6 +145,7 @@ export class Money {
     }
     const receipts = new Map(jobs.map((j, i) => [j, rest[i]]));
     for (const answer of rest.slice(jobs.length)) if (good(answer)) this.learn(Chain.games(answer));
+    this.remember();
     this.problem = null;
     for (const j of [...this.jobs.values()]) await this.check(j, good(receipts.get(j)) ? receipts.get(j) : null);
     this.changed();
