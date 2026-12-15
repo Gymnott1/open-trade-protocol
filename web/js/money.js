@@ -153,6 +153,19 @@ export class Money {
     return true;
   }
 
+  /** One challenge by its number, for a link that opens it. Works without the board, so a buried challenge opens too. null: there is none. */
+  async readGame(id) {
+    const [next] = await this.chain.ask([this.chain.view(this.chain.core, "nextId()")]);
+    if (next instanceof Error) throw next;
+    if (id >= Number(next)) { this.changed(); return null; } // not posted yet; asking for it would search all the way down
+    const [answer] = await this.chain.ask([this.chain.page(id + 1, 1)]);
+    if (answer instanceof Error) throw answer;
+    const [game] = Chain.games(answer).filter((g) => g.id === id);
+    if (game) this.learn([game]);
+    this.changed();
+    return game ?? null;
+  }
+
   trouble(e) {
     this.problem = e?.message ?? "no answer";
     this.changed();

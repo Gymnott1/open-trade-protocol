@@ -153,6 +153,19 @@ export const backup = { // a hidden move that is forgotten is lost money, so thi
     ${actions(button("send-post", `Post ${move ? NAMES[move].toLowerCase() : ""} for ${eth(stake)}`, "strong"), button("post", "Change it"), button("board", "Back"))}`,
 };
 
+// ---- a link to one challenge ----
+export const invite = ({ hand, link, canShare, copied }) => `${duel(disc(hand ?? null, "me set", "You"), disc(null, "waiting", "Your friend"))}
+  ${words("Invite a friend", "This link opens your challenge. Anyone can take this first.")}
+  <input class="link" readonly value="${esc(link)}" aria-label="Link for your friend">
+  ${actions(button("copy-invite", copied ? "Copied" : "Copy link", "strong"), canShare ? button("share-invite", "Share") : "", button("back-to-game", "Back"))}`;
+export const opening = () => `${disc(null, "waiting")}${words("Opening the challenge", "Reading it from the network.")}${actions(button("board", "Back to the board"))}`;
+const BAD_LINK = {
+  "other-link": ["This link is for another site", "It was made for another network or another version of the game. Ask for a new link."],
+  "no-game": ["Nothing to take here", "No challenge with this number. Check the link, or ask for a new one."],
+  "link-trouble": ["The challenge didn't load", "The network didn't answer. Try again in a moment."],
+};
+export const badLink = (why) => `${disc(null, "quiet")}${words(...BAD_LINK[why])}${actions(button("board", "Back to the board", "strong"))}`;
+
 // ---- claiming ----
 export const take = ({ game, games = 0, until, checking }) => `${words(`Claim it for ${eth(game.stake)}`, `Their move is already locked in. The winner gets ${eth(2n * game.stake)}.`)}
   <p class="small">${clock(until, true)} left to take it. From ${short(game.poster)}, ${finished(games)}. ${hours(game.window)} to reveal.</p>
@@ -239,7 +252,7 @@ const ended = (g, kind, title, text) => `${duel(disc(g.hand, `me open ${kind ===
   ${words(title, text)}${actions(g.credit > 0n ? button("collect", `Collect ${eth(g.credit)}`, "strong") : button("post", "Post a move", "strong"), button("board", "Back to the board"), explorer(g.link))}`;
 const GAME = {
   open: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Open"))}${words("Posted", g.code ? "Reveal here, and keep your backup code. Other devices may not show it." : `Reveal here, within ${hours(g.window)} of their move. Other devices may not show it.`)}
-    ${actions(button("board", "Back to the board", "strong"), button("remind", g.reminded ? "Saved, now open it" : "Add reminders"), button("cancel", "Cancel and refund"), g.code ? button("show-code", "Backup code") : "")}`,
+    ${actions(button("invite-friend", "Invite a friend", "strong"), button("board", "Back to the board"), button("cancel", "Cancel and refund"), button("remind", g.reminded ? "Saved, now open it" : "Add reminders"), g.code ? button("show-code", "Backup code") : "")}`,
   unwanted: (g) => `${disc(g.hand, "quiet")}${words("Nobody took it", `Get your ${eth(g.stake * 11n / 10n)} back.`)}${actions(button("cancel", "Get it back", "strong"), button("board", "Back"))}`,
   claimed: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Them"))}${words("Someone claimed it", `They have ${clock(g.until, true)} to choose. If they don't, you get ${eth(g.pot)}.`)}${actions(button("board", "Back to the board"), explorer(g.link))}`,
   reveal: (g) => `${alarm(g.until, g.near, true)}${words("Reveal now", `They played ${g.theirs}. Reveal in time, or they get your stake and your deposit.`)}

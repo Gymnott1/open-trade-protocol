@@ -7,7 +7,7 @@ import { FreePlay, PICK } from "./game.js";
 import { ICONS } from "./icons.js";
 import { Money } from "./money.js";
 import * as show from "./money-screens.js";
-import { MoneyView, voteKey } from "./money-view.js";
+import { MoneyView, readTakeLink, voteKey } from "./money-view.js";
 import { Relays } from "./relays.js";
 import { ALERTS, LATER, alertBar, button, free, help, later, modes, notice, tabs, timeLeft, visit } from "./screens.js";
 import { ballot, makeVote } from "./votes.js";
@@ -47,6 +47,7 @@ const store = deployment && (() => {
 const later1 = () => queueMicrotask(refresh);
 const money = deployment && new Money({ chain: new Chain(deployment), store, changed: later1 });
 const pages = money && new MoneyView({ money, wallets: new Wallets(), deployment, changed: later1, say: (text) => { $("say").textContent = text; }, copy: toClipboard, save: saveFile,
+  share: navigator.share ? (url) => navigator.share({ title: "Rock, paper, scissors for test ETH", url }).catch(() => {}) : null,
   goto: () => Object.assign(view, { tab: "play", mode: "money" }) });
 const ballots = { key: money && voteKey(store), free: null, at: 0, busy: false };
 
@@ -90,6 +91,8 @@ function status() {
 
 function openLink() {
   if (location.hash.startsWith("#join=") && game.openLink(location.hash)) Object.assign(view, { tab: "play", mode: "free" });
+  const take = pages && readTakeLink(location.hash); // kept in the address, so that "Open in MetaMask" carries it over
+  if (take) { Object.assign(view, { tab: "play", mode: "money" }); pages.openLink(take).catch(() => {}); }
 }
 
 const here = () => view.tab === "play";

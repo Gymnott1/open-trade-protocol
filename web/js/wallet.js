@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Open Trade Protocol contributors. MIT License, see LICENSE.
 // Finds browser wallets (EIP-6963, and the older window.ethereum) and talks to the one the player picks.
 import { ask } from "./diagnostics.js";
+import { readTakeLink } from "./take-link.js";
 
 export class Wallets {
   constructor(page = globalThis) {
     this.page = page;
     this.found = [];
-    this.dapp = metamaskLink(page);
     page.addEventListener("eip6963:announceProvider", ({ detail }) => {
       if (!detail?.provider?.request || this.found.some((w) => w.provider === detail.provider)) return; // wallets announce themselves again and again
       const id = String(detail.info?.rdns ?? "wallet"), same = this.found.filter((w) => w.id.split("#")[0] === id).length;
@@ -14,6 +14,9 @@ export class Wallets {
     });
     this.look();
   }
+
+  /** Asked each time, as a link may have been opened since. */
+  get dapp() { return metamaskLink(this.page); }
 
   look() { this.page.dispatchEvent(new Event("eip6963:requestProvider")); }
 
@@ -24,10 +27,11 @@ export class Wallets {
 }
 
 /** On a phone an ordinary browser has no wallet. This link opens the page inside MetaMask's own browser instead. null: not a phone or tablet.
- *  It leaves out what follows "?" and "#", because an invite link keeps its secret there. */
+ *  It leaves out what follows "?" and "#", because a free invite link keeps its secret there. A link to a staked challenge holds no secret, so it is kept. */
 export function metamaskLink({ navigator, location, matchMedia } = globalThis) {
   const phone = /Android|iPhone|iPad|iPod/i.test(navigator?.userAgent ?? "") || matchMedia?.("(hover: none) and (pointer: coarse)").matches;
-  return phone && location ? `https://link.metamask.io/dapp/${location.host}${location.pathname}` : null;
+  const take = readTakeLink(location?.hash) ? location.hash : "";
+  return phone && location ? `https://link.metamask.io/dapp/${location.host}${location.pathname}${take}` : null;
 }
 
 export const because = (why) => Object.assign(new Error(why), { why });

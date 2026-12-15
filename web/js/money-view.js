@@ -5,6 +5,8 @@ import { MOVE_NAMES, readAmount, readStake, reason, shares, URGENT } from "./mon
 import * as show from "./money-screens.js";
 import { randomHex } from "./protocol.js";
 import { reminders } from "./reminder.js";
+import { takeLink } from "./take-link.js";
+export { readTakeLink, takeLink } from "./take-link.js";
 import { ask, listen, report } from "./diagnostics.js";
 import { answer, because, chooseAfresh, useNetwork } from "./wallet.js";
 
@@ -15,8 +17,8 @@ const randomMove = () => { let n; do { [n] = crypto.getRandomValues(new Uint8Arr
 
 export class MoneyView {
   /** goto() brings the test-money page to the front; say(text) is read out by screen readers. */
-  constructor({ money, wallets, deployment, changed, goto, say, copy = async () => true, save = () => true }) {
-    Object.assign(this, { money, wallets, deployment, changed, goto, say, copy, save });
+  constructor({ money, wallets, deployment, changed, goto, say, copy = async () => true, save = () => true, share = null, site = globalThis.location }) {
+    Object.assign(this, { money, wallets, deployment, changed, goto, say, copy, save, share, site });
     Object.assign(this, { at: "board", id: null, filter: { ...NO_FILTER }, sort: "new", turned: false, page: 1, minePage: 1, form: { move: null, stake: "0.001", other: false, window: 86400 }, chosen: {}, announced: new Set(), tried: new Set(), copied: false });
     /** wallet: the one in use. asking: the question in the middle of the page, about connecting. */
     Object.assign(this, { wallet: null, asking: null, turn: null });
@@ -50,6 +52,16 @@ export class MoneyView {
       this.open("game", { id: first.id });
     } else if (!this.told?.has(first.id)) { (this.told ??= new Set()).add(first.id); this.say("Someone played your challenge. Reveal now."); }
   }
+
+  /** A friend's link to one challenge. It is read by its number, so it opens even if newer challenges hide it on the board. */
+  openLink({ chainId, board, id }) {
+    const { deployment } = this;
+    if (chainId !== deployment.chainId || board !== deployment.board.toLowerCase()) return this.open("other-link");
+    this.open("take", { id, reading: null });
+    this.reading = this.money.readGame(id).then((g) => { if (!g && this.id === id) this.open("no-game"); }, () => { if (this.id === id && this.at === "take") this.open("link-trouble"); });
+    return this.reading;
+  }
+  inviteLink() { return takeLink(this.site, this.deployment, this.id); }
 
   /** The page shows this device's clock, deadlines follow the chain's. */
   local(t) { return Math.round(t - this.money.chain.ahead); }
@@ -91,11 +103,15 @@ export class MoneyView {
       if (job) return waiting(job);
       if (this.key === "post" && money.posted) { Object.assign(this, { at: "game", id: money.posted.id }); this.form.move = null; } else { this.at = "board"; if (this.key === "collect") this.say("Collected"); }
     }
+    if (this.at === "invite" && this.raw()?.state !== STATE.POSTED) this.at = "game"; // taken or cancelled: the game says what is next
+    if (this.at === "invite") return at(`invite ${this.id}`, show.invite({ hand: this.raw() && money.hidden(this.raw())?.move, link: this.inviteLink(), canShare: !!this.share, copied: this.copied }));
+    if (["other-link", "no-game", "link-trouble"].includes(this.at)) return at(this.at, show.badLink(this.at));
     if (this.at === "take") {
       const game = money.games.get(this.id);
-      const closed = game?.state === STATE.POSTED && money.chain.now() > game.takeBy;
+      if (!game) return at("opening", show.opening());
+      const closed = game.poster !== money.me && game.state === STATE.POSTED && money.chain.now() > game.takeBy;
       if (closed) return at(`closed ${this.id}`, show.trouble({ job: { what: "claim", why: "closed" } }));
-      if (game?.state === STATE.POSTED) return at(`take ${this.id}`, show.take({ game, games: money.played().get(game.poster) ?? 0, until: this.local(game.takeBy), checking: this.checking }), "form");
+      if (game.state === STATE.POSTED && game.poster !== money.me) return at(`take ${this.id}`, show.take({ game, games: money.played().get(game.poster) ?? 0, until: this.local(game.takeBy), checking: this.checking }), "form");
       this.at = "game";
     }
     if (this.at !== "game" && this.at !== "enter-code") return null;
@@ -359,6 +375,10 @@ export class MoneyView {
       "save-code": () => { if (this.save("open-trade-backup-code.txt", `${money.backup.key}\n\nOpens the hidden moves of ${money.me} on the test board ${money.chain.board}. Show it to nobody. It is not a wallet key.\n`)) { this.kept = true; this.changed(); } },
       "saved-code": () => { if (money.backup?.safe) return this.open("mine"); if (!this.kept) return undefined; money.backupSaved(); return this.open(this.form.move ? "safe" : "mine"); },
       take: ({ id }) => this.open("take", { id: Number(id) }),
+      "invite-friend": () => this.open("invite"),
+      "copy-invite": async () => { if (await this.copy(this.inviteLink())) { this.copied = true; this.say("Copied"); this.changed(); } },
+      "share-invite": () => this.share?.(this.inviteLink()),
+      "back-to-game": () => this.open("game"),
       claim: () => { if (this.checking) return; const game = this.raw(); return this.withWallet(async () => {
         if (game.poster === money.me) return this.open("game", { id: game.id });
         this.open("take", { id: game.id });
