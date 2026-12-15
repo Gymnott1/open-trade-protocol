@@ -59,7 +59,7 @@ describe("Test money in two browsers", () => {
     await open(b);
     await b.click(".card [data-act=take]");
     assert.match(await b.text(), /You have 30 minutes/);
-    assert.match(await b.text(), /you lose the 0\.001/);
+    assert.match(await b.text(), /or lose the 0\.001/);
     await b.click("[data-act=claim]");
     await connectToClaim(b, 2);
     assert.equal(await b.run("document.querySelectorAll('#side [data-act=choose]').length"), 0, "no move is asked for while the claim waits");

@@ -156,7 +156,7 @@ export const backup = { // a hidden move that is forgotten is lost money, so thi
 export const take = ({ game, games = 0, until, checking }) => `${words(`Claim it for ${eth(game.stake)}`, `Their move is already locked in. The winner gets ${eth(2n * game.stake)}.`)}
   <p class="small">${clock(until, true)} left to take it. From ${short(game.poster)}, ${finished(games)}. ${hours(game.window)} to reveal.</p>
   <ol class="steps"><li><b>Claim the seat.</b> You pay ${eth(game.stake)}. Your wallet asks once.</li><li><b>Choose your move.</b> You have 30 minutes. Your wallet asks again.</li></ol>
-  <p class="warn">Stay for step 2. Without a move in time, you lose the ${eth(game.stake)}.</p>
+  <p class="warn">Stay here for step 2, or lose the ${eth(game.stake)}. Another device may not show the game.</p>
   ${actions(checking ? button("none", "Checking your balance…", "strong off") : button("claim", `Claim for ${eth(game.stake)}`, "strong"), button("only-poster", "All from this wallet"), button("board", "Back"))}`;
 
 export const move = ({ until, stake, chosen, near }) => `${alarm(until, near)}
@@ -237,7 +237,7 @@ export const otherAccount = ({ is, until, near, account }) => `${alarm(until, ne
 const ended = (g, kind, title, text) => `${duel(disc(g.hand, `me open ${kind === "win" ? "won" : kind === "lose" ? "lost" : ""}`, "You"), disc(g.theirs, `open ${kind === "lose" ? "won" : kind === "win" ? "lost" : ""}`, "Them"))}
   ${words(title, text)}${actions(g.credit > 0n ? button("collect", `Collect ${eth(g.credit)}`, "strong") : button("post", "Post a move", "strong"), button("board", "Back to the board"), explorer(g.link))}`;
 const GAME = {
-  open: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Open"))}${words("Posted", g.code ? "Anyone can take it. Come back to reveal, and keep your backup code." : `Anyone can take it. Come back to reveal: you get ${hours(g.window)} after their move.`)}
+  open: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Open"))}${words("Posted", g.code ? "Reveal here, and keep your backup code. Other devices may not show it." : `Reveal here, within ${hours(g.window)} of their move. Other devices may not show it.`)}
     ${actions(button("board", "Back to the board", "strong"), button("remind", g.reminded ? "Saved, now open it" : "Add reminders"), button("cancel", "Cancel and refund"), g.code ? button("show-code", "Backup code") : "")}`,
   unwanted: (g) => `${disc(g.hand, "quiet")}${words("Nobody took it", `Get your ${eth(g.stake * 11n / 10n)} back.`)}${actions(button("cancel", "Get it back", "strong"), button("board", "Back"))}`,
   claimed: (g) => `${duel(disc(g.hand, "me set", "You"), disc(null, "waiting", "Them"))}${words("Someone claimed it", `They have ${clock(g.until, true)} to choose. If they don't, you get ${eth(g.pot)}.`)}${actions(button("board", "Back to the board"), explorer(g.link))}`,
